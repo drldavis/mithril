@@ -10,7 +10,7 @@ _If this product costs $150 per month, does the customer’s advertising problem
 
 **Evidence**
 
--
+- Kevin Davis from Pineapple Carpet Cleaning was considering increasing his advertising spend to create enough demand to justify hiring another technician. We still need to learn his current advertising spend and the financial value of making this decision confidently.
 
 ### 2. Target companies cannot reliably connect ad spend to booked jobs and revenue.
 
@@ -19,7 +19,9 @@ _This is the core problem: companies need to know which advertising produces rea
 **Evidence**
 
 - Kevin Davis from Pineapple Carpet Cleaning was fighting with Zapier to figure out how many leads came from his Facebook ads.
--
+- Kevin could not determine whether increasing his advertising spend would generate enough booked jobs to support another technician because he could not measure his return on ad spend.
+- In a [Jobber Community discussion](https://community.getjobber.com/discussions/marketing-forum/utm-tracking--google-analytics-tracking/1934), one user was unable to connect Jobber's UTM tracking with the click identifiers used by Google and Facebook ads. A second business owner reported the same attribution problem: their HubSpot-to-Jobber Zapier workflow transferred contact details but lost the attribution data, forcing them to reconcile it manually.
+- A third user returned to the discussion months later to ask whether anyone had found a way to attach the Google click identifier to client records, suggesting the problem remained unresolved.
 
 ### 3. Poor attribution causes costly decisions.
 
@@ -27,7 +29,7 @@ _The problem must lead to wasted spending, missed opportunities, or other meanin
 
 **Evidence**
 
--
+- Kevin's inability to measure return on ad spend left him unable to confidently decide whether to increase advertising and hire another technician. Poor attribution was blocking both a growth investment and a hiring decision.
 
 ### 4. Target companies actively use workarounds or pay for imperfect solutions.
 
@@ -35,8 +37,8 @@ _Existing effort or spending is stronger evidence of demand than simply saying t
 
 **Evidence**
 
-- Kevin tried to build his own solution with Zapier.
--
+- Kevin was paying $15 per month for Zapier and tried to use it to assemble the data himself, but the setup was too complex.
+- Participants in the Jobber Community discussion described using Zapier with manual data reconciliation, switching to Make.com, and building custom Jobber and Retool integrations.
 
 ### 5. Existing products leave a meaningful gap for a specific customer segment.
 
@@ -44,7 +46,10 @@ _A new product is only useful if current CRMs, reporting tools, agencies, and ma
 
 **Evidence**
 
--
+- Kevin uses Square as his CRM and finds Jobber too complicated.
+- The [Jobber Community discussion](https://community.getjobber.com/discussions/marketing-forum/utm-tracking--google-analytics-tracking/1934) shows multiple users struggling to preserve advertising attribution through Jobber. The accepted answer proposes a server-side system involving the Jobber API, Google Ads API, Facebook Conversions API, Google Analytics Data API, server-side Google Tag Manager, and additional infrastructure such as Stape or Google Cloud Platform. That may be technically feasible, but it is not an accessible setup for a typical home-service business owner.
+- One participant said Jobber support could only point them to help articles and did not understand the attribution problem. Another offered access to a custom-built integration, reinforcing that available solutions require specialist knowledge.
+- This is strong qualitative evidence of a product gap, but the small number of participants does not establish how widespread the problem is.
 
 ### 6. The target segment can be clearly identified and reached.
 
@@ -60,8 +65,8 @@ _Interest is not enough; customers must pay enough to cover the cost of building
 
 **Evidence**
 
-- Kevin was already paying for Zapier.
--
+- Kevin was already paying $15 per month for Zapier in an attempt to solve the problem.
+- This shows some willingness to pay, but does not yet validate a $150-per-month price.
 
 ### 8. The required CRM and advertising data can be integrated reliably.
 
@@ -69,7 +74,8 @@ _The product depends on accessing and accurately matching advertising, lead, job
 
 **Evidence**
 
--
+- The accepted answer in the Jobber Community discussion describes a plausible integration path using Jobber and advertising-platform APIs, click identifiers, and server-side events.
+- The proposed architecture is complex and remains unverified. We still need to confirm API access, required Jobber plan levels, identifier storage, revenue matching, reliability, and advertising-platform requirements with a working prototype.
 
 ### 9. Tracking alone provides enough value for the first version.
 
@@ -99,10 +105,10 @@ _The business needs a reliable and affordable way to turn outreach, partnerships
 
 **Options considered**
 
+- Square
 - Jobber
--
 
-**What we learned:**  
+**What we learned:** Kevin uses Square, but does not know how common it is in the industry. He finds Jobber too complicated. A Jobber Community discussion provides direct evidence that several Jobber users are actively trying to connect ad-click data to client and job records, and that current workarounds involve manual reconciliation or custom integrations. Jobber therefore has clearer external evidence of the attribution problem, but we still need to compare platform adoption in the target segment and verify API and data access.
 **Decision:**
 
 ### Should we offer tracking only, or campaign creation and tracking?
@@ -124,6 +130,56 @@ _The business needs a reliable and affordable way to turn outreach, partnerships
 **Conclusion:**
 
 ## Customer Interviews
+
+### Interview: Kevin Davis / Pineapple Carpet Cleaning
+
+**Date:**
+**Industry and company size:** Carpet cleaning; company size still needed
+**CRM:** Square
+**Advertising channels and monthly spend:** Facebook; monthly spend still needed
+**How we found them:**
+
+**How do they currently track leads, jobs, and revenue from ads?**
+
+Kevin tried to connect the data with Zapier, but found the setup too complex to use successfully.
+
+**Tell me about the last advertising decision they made without having the information they needed. What happened?**
+
+Kevin was considering hiring another technician but was unsure whether there would be enough demand to cover the additional employee's cost. He wanted to know whether increasing advertising spend would generate enough additional jobs, but could not answer that without measuring return on ad spend.
+
+**Where is their lead-source, booking, and revenue information stored? Can those systems export or share the data?**
+
+Square is his CRM. The other systems and their data-access options still need to be identified.
+
+**What tools or competitors do they use now, and what is difficult or missing?**
+
+Kevin uses Square and was paying for Zapier. Zapier was too complex to configure for this use case. He finds Jobber too complicated.
+
+**How often does the problem happen, and what does it cost them?**
+
+The problem affected an advertising and hiring decision. Its frequency and financial cost still need to be quantified.
+
+**What have they already tried or paid for?**
+
+Kevin paid $15 per month for Zapier and tried to build the attribution workflow himself.
+
+**Would attribution alone solve enough of the problem, or would the product also need to create and manage campaigns?**
+
+Still needs to be answered.
+
+**Where do they learn about and purchase business software? Who do they trust for recommendations?**
+
+Still needs to be answered.
+
+**If we solved the problem they described, would they test a paid pilot? What would need to be true for them to say yes?**
+
+Still needs to be answered.
+
+**Strongest evidence for the idea:** Kevin tried and paid for a workaround because missing attribution data was blocking a concrete growth and hiring decision.
+
+**Strongest evidence against the idea:** We do not yet know how common this problem is, whether Square is common in the target segment, or whether Kevin would pay the proposed price.
+
+**Follow-up:** Ask about current monthly advertising spend, job and revenue volume, company size, the systems containing lead-source and revenue data, how often attribution affects a decision, the value of resolving it, and willingness to begin a paid pilot. Capture the Reddit discussion link and assess whether its participants match the target segment.
 
 ### Interview: [Name / Company]
 
