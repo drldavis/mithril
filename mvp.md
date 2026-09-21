@@ -22,7 +22,7 @@ Give Kevin a simple dashboard that answers:
 
 ## Core hypothesis
 
-If most Square payments contain a customer with a usable email address or phone number, Meta can match the server-side purchase events and provide sufficiently accurate campaign-level attribution without importing Meta leads into the prototype.
+If most Square payments contain a customer with a usable email address or phone number, Meta can match the server-side purchase events and provide sufficiently useful aggregate attribution without importing Meta leads into the prototype.
 
 ## User
 
@@ -33,7 +33,14 @@ The MVP supports one business:
 - CRM and payment system: Square
 - Advertising platform: Meta
 
-It does not include generalized onboarding or multi-tenant account management.
+Kevin authorizes access himself through the website's Connect Square and Connect Meta flows. We configure the developer applications and integration infrastructure; we do not log in as Kevin or ask for his passwords. Generalized onboarding and multi-tenant account management are out of scope.
+
+## Hosting and access
+
+- Deliver the MVP as a website hosted on Railway.
+- Include account connection and reconnection flows for Kevin.
+- Choose the website's own login mechanism during application foundation design; connecting a provider account and authenticating access to the website are separate concerns.
+- Kevin does not currently send Purchase events to Meta through another integration, as confirmed during planning.
 
 ## Architecture
 
@@ -56,7 +63,7 @@ Square payment/refund webhook
              v
   Delivery status and errors
 
-Meta Insights API ----> Daily campaign/ad metrics
+Meta Insights API ----> Daily account metrics
              |
              v
           Dashboard
@@ -66,7 +73,7 @@ Meta Insights API ----> Daily campaign/ad metrics
 
 ### 1. Connect Square
 
-- Connect Kevin's Square account using OAuth.
+- Provide a Connect Square button that takes Kevin through Square OAuth to authorize his account.
 - Request only the read permissions required for customers, payments, and refunds.
 - Subscribe to payment and refund webhook events.
 - Validate every Square webhook signature.
@@ -93,7 +100,7 @@ Square can add `customer_id` asynchronously, so a payment without a customer mus
 
 ### 3. Send purchases to Meta
 
-- Send one Conversions API Purchase event for each eligible completed Square payment.
+- Send one Conversions API Purchase event for each eligible completed Square payment. A deposit and a final balance are separate events, each containing only the amount paid in that transaction. For example, a $100 deposit followed by a $200 balance produces two events totaling $300, reported at their respective payment completion times. Purchase events represent payments, not unique jobs; grouping payments by job is out of scope.
 - Include:
   - event name;
   - payment completion time;
@@ -114,18 +121,15 @@ The action-source mapping must be verified during implementation after reviewing
 - Listen for completed Square refunds.
 - Associate each refund with its original Square payment when possible.
 - Subtract completed refunds from the local Square net-payment total.
-- Display gross payments, refunds, and net payments separately.
+- Record gross payments, refunds, and net payments separately for reconciliation.
 - Do not assume that recording a refund locally reverses Meta's previously attributed Purchase event.
 
 ### 5. Retrieve Meta reporting metrics
 
-- Connect Kevin's Meta ad account with read access to advertising insights.
+- Provide a Connect Meta authorization flow so Kevin grants the access needed for conversion delivery and advertising insights and connects the appropriate ad account and dataset. Finalize the provider permissions and asset setup during integration design.
 - Query Insights at least once daily.
-- Retrieve campaign- and ad-level metrics for the selected date range, including:
+- Retrieve account-level metrics for the selected date range, including:
   - spend;
-  - impressions;
-  - clicks;
-  - Meta-attributed Purchase count;
   - Meta-attributed Purchase value.
 - Persist daily results so changes and restatements can be inspected.
 - Re-query a rolling recent window because attributed conversions can arrive after the advertising date.
@@ -133,31 +137,59 @@ The action-source mapping must be verified during implementation after reviewing
 
 ### 6. Dashboard
 
-The dashboard must support a selectable date range and show:
+The dashboard must support a selectable date range and answer the five questions in the Goal section with:
 
 - Meta ad spend.
-- Completed Square payments sent to Meta.
-- Gross Square payment value sent to Meta.
-- Completed Square refunds.
-- Net Square payment value after refunds.
-- Conversions API events accepted by Meta.
-- Conversions API events failed or awaiting retry.
-- Meta-attributed Purchase count.
 - Meta-attributed Purchase value.
 - Meta-reported ROAS:
 
   `Meta-attributed Purchase value / Meta ad spend`
 
+- Gross Square payment value sent to Meta.
 - Count and value of unmatched Square payments.
-- Campaign and ad breakdowns for spend, attributed purchases, attributed value, and ROAS.
 
-The dashboard must label Square totals and Meta-attributed totals separately. They are not expected to be equal.
+The dashboard must label Square totals and Meta-attributed totals separately. They are not expected to be equal. If payments are awaiting retry or delivery has failed, show a single warning that links to the affected payments; do not reserve dashboard space for operational details when the integration is healthy.
+
+## Proposed dashboard wireframe
+
+The first release uses one overview screen. The values below are illustrative and do not represent Kevin's actual data.
+
+```text
++-----------------------------------------------------------------------+
+| PINEAPPLE ATTRIBUTION              Sep 1 - Sep 30 [v]   Updated 8m ago |
++-----------------------------------------------------------------------+
+| META-REPORTED RESULTS                                                 |
+|                                                                       |
+|  Ad spend              Attributed revenue              ROAS           |
+|  $2,400                $7,800                           3.25x          |
+|                                                                       |
+|  Attribution is reported by Meta.                                     |
++-----------------------------------------------------------------------+
+| SQUARE DATA COVERAGE                                                  |
+|                                                                       |
+|  $7,950 of $9,250 payment value sent to Meta (86%)                    |
+|  64 payments sent  |  10 unmatched ($1,300)  [Review unmatched]      |
++-----------------------------------------------------------------------+
+```
+
+### Wireframe behavior
+
+- The date range controls every value on the screen.
+- Square payment totals and Meta-attributed totals remain visually separated so they are not mistaken for the same measurement.
+- Payment-value eligibility is calculated as payment value sent to Meta divided by total completed payment value.
+- Review unmatched payments opens a read-only list containing payment date, amount, and the reason it could not be sent. The MVP does not provide manual attribution.
+- If a delivery needs attention, show one warning below Square data coverage with a link to the affected payments. Hide the warning when there are no delivery issues.
+- Campaign filtering, campaign and ad breakdowns, a general delivery log, and a general settings screen are deferred until Kevin demonstrates a need for them. Initial provider connection and reconnection flows are included.
 
 ## Metric definitions
 
 ### Gross Square payment value sent
 
-The sum of `amount_money` for completed Square payments whose Purchase event was submitted to Meta. For the MVP, this is gross receipt value and can include taxes or tips present in the Square payment amount.
+The sum of `amount_money` for completed Square payments whose Purchase event was accepted by Meta. An attempted submission, failed request, or unknown delivery outcome does not count as sent. For the MVP, this is gross receipt value and can include taxes or tips present in the Square payment amount.
+
+### Reporting dates
+
+Choose and document a consistent reporting timezone and Meta reporting-date convention during reporting design. Square date ranges use payment completion time, not submission or acceptance time. Show Meta's attribution settings and reporting-date convention alongside the results so the selected date range is interpretable across both sources.
 
 ### Net Square payment value
 
@@ -216,25 +248,15 @@ Reporting that shows each individual Meta lead, the campaign or ad that generate
 
 ## Pilot plan
 
-### Phase 1: Data-quality audit
+Run one prospective live pilot. The pilot itself measures Square data quality, so a separate historical audit is not required.
 
-- Inspect a representative sample of Kevin's recent completed Square payments.
-- Measure the percentage with a `customer_id`.
-- Measure the percentage whose customer has a usable email or phone.
-- Confirm how taxes, tips, invoices, cash payments, and refunds appear.
-- Confirm Kevin's Meta dataset, ad account, currency, and attribution settings.
+Before enabling live Purchase delivery, process one controlled payment end to end as a Meta test event. Confirm the correct Square location, Meta dataset and ad account, currency, attribution settings, and `action_source`; verify signature validation, identifier hashing, stable event IDs, and duplicate-safe retries; and confirm the event's value and timestamp in Events Manager. Confirm that Kevin's customer disclosure and consent cover the data transfer. This is an activation check, not a separate pilot phase.
 
-### Phase 2: Controlled integration test
+Then:
 
-- Process Square sandbox or controlled live payments.
-- Send Meta test events first.
-- Verify signature validation, idempotency, identifier hashing, values, timestamps, and retry behavior.
-- Confirm that the events appear in Meta Events Manager.
-
-### Phase 3: Live pilot
-
-- Enable live Purchase delivery.
-- Run prospectively for at least one normal sales cycle.
+- Enable live Purchase delivery for all eligible completed payments.
+- Run prospectively; the pilot duration will be decided later and does not block project planning.
+- Measure the percentage of completed payment value sent to Meta and classify unmatched payments as they occur.
 - Compare Square events submitted with Meta Insights results.
 - Review unmatched payments with Kevin to determine whether his Square workflow needs adjustment.
 
@@ -250,7 +272,7 @@ The MVP succeeds when:
 - Kevin can use the dashboard without manually combining Square and Meta data.
 - The pilot establishes whether Meta-attributed ROAS is trustworthy enough for Kevin's advertising decision.
 
-As an initial go/no-go threshold, at least 80% of completed payment value should be eligible for CAPI delivery. If coverage is materially lower, the next step is to improve Square customer linkage or add capture of original Meta lead or website identifiers.
+Business success thresholds and the pilot evaluation date will be decided later. The previously suggested 80% payment-value coverage threshold is not an agreed requirement and does not gate project planning.
 
 ## Known limitations
 
@@ -268,7 +290,7 @@ As an initial go/no-go threshold, at least 80% of completed payment value should
 
 Add Meta lead ingestion or website identifier capture only if one or more of these conditions occurs:
 
-- Less than 80% of completed payment value can be sent with usable identifiers.
+- Payment-value coverage falls below a threshold agreed during pilot evaluation.
 - Meta attributes too few of the successfully submitted payments to be useful.
 - Kevin needs to see which individual leads became customers.
 - Kevin needs campaign-level booked-job reporting before customers pay.
