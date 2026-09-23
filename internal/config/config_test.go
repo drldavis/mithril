@@ -61,11 +61,10 @@ func TestLoadServeRequiresDatabaseURL(t *testing.T) {
 
 func TestLoadServeRejectsInvalidPortWithoutLeakingDatabaseURL(t *testing.T) {
 	secretURL := "postgres://secret-user:secret-password@example.test/database"
-	_, err := config.LoadServe(environment(map[string]string{
-		"CLERK_SECRET_KEY": "sk_test_synthetic",
-		"DATABASE_URL":     secretURL,
-		"PORT":             "70000",
-	}))
+	values := validServeEnvironment()
+	values["DATABASE_URL"] = secretURL
+	values["PORT"] = "70000"
+	_, err := config.LoadServe(environment(values))
 	if err == nil {
 		t.Fatal("LoadServe() error = nil, want invalid port")
 	}
@@ -75,10 +74,7 @@ func TestLoadServeRejectsInvalidPortWithoutLeakingDatabaseURL(t *testing.T) {
 }
 
 func TestLoadServeUsesSafeDefaults(t *testing.T) {
-	loaded, err := config.LoadServe(environment(map[string]string{
-		"CLERK_SECRET_KEY": "sk_test_synthetic",
-		"DATABASE_URL":     "postgres://localhost/mithril",
-	}))
+	loaded, err := config.LoadServe(environment(validServeEnvironment()))
 	if err != nil {
 		t.Fatalf("LoadServe() error = %v", err)
 	}
@@ -93,6 +89,51 @@ func TestLoadServeRequiresClerkSecretKey(t *testing.T) {
 	}))
 	if err == nil || !strings.Contains(err.Error(), "CLERK_SECRET_KEY") {
 		t.Fatalf("LoadServe() error = %v, want missing CLERK_SECRET_KEY", err)
+	}
+}
+
+func TestLoadServeRejectsInvalidCredentialKeyringsWithoutLeakingKeyMaterial(t *testing.T) {
+	const validKey = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+	const secretMaterial = "synthetic-secret-key-material"
+	tests := []struct {
+		name   string
+		active string
+		keys   string
+	}{
+		{name: "missing active key ID", keys: `{"v1":"` + validKey + `"}`},
+		{name: "missing keys", active: "v1"},
+		{name: "malformed JSON", active: "v1", keys: `{"v1":"` + secretMaterial},
+		{name: "non-object JSON", active: "v1", keys: `[]`},
+		{name: "invalid base64", active: "v1", keys: `{"v1":"` + secretMaterial + `"}`},
+		{name: "wrong key length", active: "v1", keys: `{"v1":"c2hvcnQ="}`},
+		{name: "empty key ID", active: "v1", keys: `{"":"` + validKey + `"}`},
+		{name: "duplicate key ID", active: "v1", keys: `{"v1":"` + validKey + `","v1":"` + validKey + `"}`},
+		{name: "active key absent", active: "v2", keys: `{"v1":"` + validKey + `"}`},
+		{name: "trailing data", active: "v1", keys: `{"v1":"` + validKey + `"} ` + secretMaterial},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			values := validServeEnvironment()
+			values["CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID"] = test.active
+			values["CREDENTIAL_ENCRYPTION_KEYS"] = test.keys
+			_, err := config.LoadServe(environment(values))
+			if err == nil {
+				t.Fatal("LoadServe() error = nil, want invalid keyring")
+			}
+			if strings.Contains(err.Error(), secretMaterial) || strings.Contains(err.Error(), validKey) {
+				t.Fatalf("LoadServe() error leaked key material: %v", err)
+			}
+		})
+	}
+}
+
+func validServeEnvironment() map[string]string {
+	return map[string]string{
+		"CLERK_SECRET_KEY":                    "sk_test_synthetic",
+		"CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID": "local-v1",
+		"CREDENTIAL_ENCRYPTION_KEYS":          `{"local-v1":"MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="}`,
+		"DATABASE_URL":                        "postgres://localhost/mithril",
 	}
 }
 

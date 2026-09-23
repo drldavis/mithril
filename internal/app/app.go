@@ -10,6 +10,7 @@ import (
 	"github.com/drldavis/mithril/internal/auth"
 	"github.com/drldavis/mithril/internal/background"
 	"github.com/drldavis/mithril/internal/config"
+	"github.com/drldavis/mithril/internal/credentials"
 	"github.com/drldavis/mithril/internal/database"
 	"github.com/drldavis/mithril/internal/handler"
 	"github.com/drldavis/mithril/internal/httpapi"
@@ -21,11 +22,12 @@ import (
 )
 
 type Application struct {
-	address         string
-	logger          *slog.Logger
-	router          *echo.Echo
-	shutdownTimeout time.Duration
-	supervisor      *background.Supervisor
+	address             string
+	logger              *slog.Logger
+	providerCredentials *service.ProviderCredentialService
+	router              *echo.Echo
+	shutdownTimeout     time.Duration
+	supervisor          *background.Supervisor
 }
 
 func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Logger) error {
@@ -35,7 +37,11 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 	}
 	defer pool.Close()
 
-	application, err := New(applicationConfig, logger, pool, protectedRoutes(applicationConfig.ClerkSecretKey, pool))
+	providerCredentials := service.NewProviderCredentialService(
+		store.NewProviderConnectionStore(pool),
+		credentials.NewVault(applicationConfig.CredentialKeyring),
+	)
+	application, err := New(applicationConfig, logger, pool, protectedRoutes(applicationConfig.ClerkSecretKey, pool), providerCredentials)
 	if err != nil {
 		return err
 	}
@@ -44,17 +50,19 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 
 func New(applicationConfig config.Serve, logger *slog.Logger, databaseHealth interface {
 	Ping(context.Context) error
-}, protected *httpapi.ProtectedRoutes) (*Application, error) {
+}, protected *httpapi.ProtectedRoutes, providerCredentials *service.ProviderCredentialService,
+) (*Application, error) {
 	router, err := httpapi.New(databaseHealth, applicationConfig.StaticDir, logger, protected)
 	if err != nil {
 		return nil, err
 	}
 	return &Application{
-		address:         fmt.Sprintf(":%d", applicationConfig.Port),
-		logger:          logger,
-		router:          router,
-		shutdownTimeout: applicationConfig.ShutdownTimeout,
-		supervisor:      background.NewSupervisor(logger),
+		address:             fmt.Sprintf(":%d", applicationConfig.Port),
+		logger:              logger,
+		providerCredentials: providerCredentials,
+		router:              router,
+		shutdownTimeout:     applicationConfig.ShutdownTimeout,
+		supervisor:          background.NewSupervisor(logger),
 	}, nil
 }
 

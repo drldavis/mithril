@@ -45,23 +45,22 @@ Kevin authorizes access himself through the website's Connect Square and Connect
 ## Architecture
 
 ```text
-Square payment/refund webhook
-             |
-             v
-     Webhook event log
-             |
-             v
-  Fetch payment and customer
-       |              |
-       |              +----> Unmatched payment
+Hourly Square poller
+       |
+       +----> Payments API (`updated_at` window + cursor pagination)
+       |
+       +----> Refunds API (`updated_at` window + cursor pagination)
+       |
        v
- Build Meta Purchase event
-             |
-             v
-   Meta Conversions API
-             |
-             v
-  Delivery status and errors
+Canonical payment/refund upserts + persisted checkpoints
+       |
+       +----> Fetch/recheck customer ----> Unmatched payment
+       |
+       v
+Build Meta Purchase event ----> Meta Conversions API
+                                      |
+                                      v
+                           Delivery status and errors
 
 Meta Insights API ----> Daily account metrics
              |
@@ -75,16 +74,15 @@ Meta Insights API ----> Daily account metrics
 
 - Provide a Connect Square button that takes Kevin through Square OAuth to authorize his account.
 - Request only the read permissions required for customers, payments, and refunds.
-- Subscribe to payment and refund webhook events.
-- Validate every Square webhook signature.
-- Deduplicate deliveries using Square's webhook `event_id`.
-- Acknowledge valid webhooks quickly and process them asynchronously.
+- After authorization, poll Square's canonical Payments and Refunds APIs hourly.
+- For each resource, query by `updated_at` from an overlapped prior checkpoint through a fixed upper bound captured at the start of the run, and follow every pagination cursor for that same bounded window.
+- Idempotently upsert results by Square payment or refund ID and persist the successful checkpoint. If a run fails, leave its checkpoint unchanged so the bounded window is safely replayed.
 
 ### 2. Process completed payments
 
-- Handle both payment creation and update notifications so a payment first observed in `COMPLETED` status is not missed.
+- Process both newly created and subsequently updated payments returned by the hourly poll so a payment that later reaches `COMPLETED` status is not missed.
 - Ignore payments that are pending, approved, canceled, or failed.
-- Retrieve the canonical Payment object from Square before processing it.
+- Treat the Payment returned by Square's canonical Payments API as the source of payment state.
 - Use the Square payment ID as the internal payment identifier.
 - If the payment has a `customer_id`, retrieve the corresponding customer.
 - Normalize the customer's email address and phone number for Meta's required format.
@@ -96,7 +94,7 @@ Meta Insights API ----> Daily account metrics
   - failed and eligible for retry;
   - ignored with an explicit reason.
 
-Square can add `customer_id` asynchronously, so a payment without a customer must be retried for a bounded period before it is classified as unmatched.
+Square can add `customer_id` asynchronously. Recheck a payment without a customer on a bounded schedule before classifying it as unmatched; the ordinary overlapped `updated_at` poll must also apply any later canonical update idempotently.
 
 ### 3. Send purchases to Meta
 
@@ -118,7 +116,7 @@ The action-source mapping must be verified during implementation after reviewing
 
 ### 4. Process refunds
 
-- Listen for completed Square refunds.
+- Process completed refunds returned by the hourly canonical Refunds poll.
 - Associate each refund with its original Square payment when possible.
 - Subtract completed refunds from the local Square net-payment total.
 - Record gross payments, refunds, and net payments separately for reconciliation.
@@ -230,7 +228,6 @@ Reporting that shows each individual Meta lead, the campaign or ad that generate
 ## Security and privacy
 
 - Store Square and Meta access tokens encrypted.
-- Verify Square webhook signatures using the raw request body.
 - Retain the minimum customer data required for delivery and troubleshooting.
 - Prefer storing hashes or redacted values instead of raw contact information.
 - Never display full customer contact information in logs.
@@ -239,18 +236,18 @@ Reporting that shows each individual Meta lead, the campaign or ad that generate
 
 ## Reliability requirements
 
-- Webhook processing must be idempotent.
+- Hourly Square polling must use cursor pagination, a fixed run upper bound, an overlap from the previous successful `updated_at` checkpoint, and idempotent upserts.
+- Polling checkpoints advance only after the bounded resource window succeeds; a failed or interrupted run must be safe to replay.
 - Conversions API delivery must be retryable without creating duplicate events.
 - Every completed payment must end in a visible processing state.
 - Failed events must retain an actionable error message.
-- A reconciliation job must detect completed Square payments missed by webhook delivery.
-- A separate reconciliation job must detect stale payments still waiting for customer linkage.
+- Customer linkage must be rechecked for a bounded period, after which the payment receives an explicit unmatched outcome unless a later canonical update changes it.
 
 ## Pilot plan
 
 Run one prospective live pilot. The pilot itself measures Square data quality, so a separate historical audit is not required.
 
-Before enabling live Purchase delivery, process one controlled payment end to end as a Meta test event. Confirm the correct Square location, Meta dataset and ad account, currency, attribution settings, and `action_source`; verify signature validation, identifier hashing, stable event IDs, and duplicate-safe retries; and confirm the event's value and timestamp in Events Manager. Confirm that Kevin's customer disclosure and consent cover the data transfer. This is an activation check, not a separate pilot phase.
+Before enabling live Purchase delivery, process one controlled payment end to end as a Meta test event. Confirm the correct Square location, Meta dataset and ad account, currency, attribution settings, and `action_source`; verify hourly polling, identifier hashing, the stable event ID derived from the Square payment ID, and duplicate-safe retries; and confirm the event's original payment completion time, value, and currency in Events Manager. Confirm that Kevin's customer disclosure and consent cover the data transfer. This is an activation check, not a separate pilot phase.
 
 Then:
 
@@ -265,7 +262,7 @@ Then:
 The MVP succeeds when:
 
 - Every completed Square payment is classified as sent, waiting, unmatched, failed, or ignored.
-- Duplicate Square webhooks do not create duplicate Meta Purchase events.
+- Replayed or overlapping Square poll results do not create duplicate Meta Purchase events.
 - All temporary delivery failures are retried and visible.
 - Dashboard Square totals reconcile with the prototype's processed payment records.
 - Meta spend and attributed values reconcile with Ads Manager for the same date range and attribution settings.
@@ -300,8 +297,7 @@ Add Meta lead ingestion or website identifier capture only if one or more of the
 ## Documentation references
 
 - [Square Customers API](https://developer.squareup.com/docs/customers-api/what-it-does)
-- [Square Payments API webhooks](https://developer.squareup.com/docs/payments-api/webhooks)
-- [Square webhook overview](https://developer.squareup.com/docs/webhooks/overview)
-- [Square webhook signature validation](https://developer.squareup.com/docs/webhooks/step3validate)
+- [Square List payments API](https://developer.squareup.com/reference/square/payments/ListPayments)
+- [Square List payment refunds API](https://developer.squareup.com/reference/square/refunds-api/list-payment-refunds)
 - [Meta Business SDK Conversions API](https://github.com/facebook/facebook-nodejs-business-sdk#conversions-api)
 - [Meta Marketing API Insights example](https://www.postman.com/meta/facebook-marketing-api/request/zo3xvu7/get-campaign-insights-l3)

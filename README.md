@@ -8,7 +8,7 @@ Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 
 1. Run `npm ci --prefix web` to install frontend dependencies.
 2. Run `npm run build --prefix web` to create the initial frontend assets required by the Go server.
-3. Copy `.env.example` to `.env.local` and add the Clerk development instance's publishable and secret keys.
+3. Copy `.env.example` to `.env.local`, add the Clerk development instance's publishable and secret keys, and replace the example credential-encryption key with a freshly generated 32-byte base64 value such as the output of `openssl rand -base64 32`.
 4. Run `make docker-up` to start PostgreSQL.
 5. Run `make migrate` to create the database schema.
 6. Run `make dev` to start the Go and Vite development servers together under a Worktrunk tether. You can alternatively run `make dev-api` and `make dev-web` in separate terminals without a tether.
@@ -42,6 +42,18 @@ Before deploying, configure the Clerk instance as an invitation-only, organizati
 
 Set `CLERK_SECRET_KEY` only as a runtime variable. `VITE_CLERK_PUBLISHABLE_KEY` is browser-safe and must be available to the Vite build. For the Docker image, pass it as `--build-arg VITE_CLERK_PUBLISHABLE_KEY=...`; configure the corresponding build variable in Railway.
 
+## Provider credential encryption
+
+`CREDENTIAL_ENCRYPTION_KEYS` is a JSON object whose keys are version IDs and whose values are base64-encoded 32-byte AES keys. `CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID` selects the key used for new writes. Both are server-only runtime variables; never expose either through a `VITE_` variable or commit production values.
+
+Key rotation is additive:
+
+1. Add the new key to `CREDENTIAL_ENCRYPTION_KEYS` while retaining every key still referenced by `provider_connections.encryption_key_version`.
+2. Deploy with the new version selected by `CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID`. New credential writes now use it, while old credentials remain readable.
+3. Use a future administrative re-encryption operation to read and re-save every credential that still references the old version. Project 1 deliberately does not automate this operation.
+4. Verify no `provider_connections` row references the old version.
+5. Only then remove the old key and deploy again. Removing a key that is still referenced makes those credentials unreadable and requires reconnection or restoration of the key.
+
 ## Railway
 
 Create one web service from this repository and one PostgreSQL service. Reference the database's private `DATABASE_URL` from the web service. `railway.json` configures the Docker build, migration pre-deploy command, start command, and `/health` readiness check.
@@ -52,6 +64,7 @@ In the Railway service settings:
 - enable **Wait for CI** so a failing GitHub Actions workflow blocks deployment;
 - provide all variables documented in `.env.example` rather than committing secrets;
 - expose `VITE_CLERK_PUBLISHABLE_KEY` to the Docker build and keep `CLERK_SECRET_KEY` runtime-only;
+- keep both credential-encryption variables runtime-only and use a production key generated from cryptographically secure random bytes;
 - keep `STATIC_DIR=/app/web/dist` and `MIGRATIONS_DIR=/app/db/migrations` from the image unless the image layout changes.
 
 The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving process runs only `./mithril`; ordinary restarts do not execute migrations.

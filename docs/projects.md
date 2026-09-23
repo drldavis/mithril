@@ -66,24 +66,25 @@ Parallel branches must coordinate migration numbers and keep changes to shared c
 **Scope**
 
 - Own Connect Square, OAuth credential maintenance, and reconnection.
-- Receive and validate payment and refund webhooks.
-- Retrieve canonical payment and customer records.
+- Poll Square's canonical Payments and Refunds APIs hourly using `updated_at` windows, cursor pagination, and a fixed upper bound captured at the start of each run.
+- Persist polling checkpoints, overlap the previous successful window to tolerate eventual consistency, and idempotently upsert every returned payment and refund.
+- Retrieve customer records for payments that have a `customer_id`.
 - Identify payments with usable customer identifiers and payments waiting for linkage or remaining unmatched.
 - Record refunds against their original payments where possible.
-- Recover missed payments and recheck delayed customer linkage.
+- Recheck delayed customer linkage for a bounded period.
 - Make payment facts, refund records, and eligibility reasons available to conversion delivery and the dashboard.
 
 **Acceptance criteria**
 
 - Kevin can authorize his Square account himself and reconnect if needed.
-- A payment first observed as completed is captured whether received through a creation or update event.
-- Repeated notifications do not duplicate payment or refund records.
+- A payment that becomes completed is captured by the next successful hourly polling cycle, including when its status changed after creation.
+- Pagination and overlapping `updated_at` windows do not duplicate payment or refund records.
 - Incomplete payments do not become eligible purchases.
 - Missing customer linkage is retried and eventually has an explicit outcome.
 - A completed refund is recorded once without creating another Purchase event.
-- Reconciliation recovers a missed completed payment within the pilot's tracking period.
+- A failed or interrupted poll resumes from its persisted checkpoint; the fixed upper bound and overlap prevent gaps while later runs collect newer updates.
 
-**Decide when starting:** location scope, payment completion timestamp source, supported identifier normalization, linkage retry policy, reconciliation schedule, refund accounting boundaries, and the payment data needed by project 3.
+**Decide when starting:** location scope, initial checkpoint, overlap duration, payment completion timestamp source, supported identifier normalization, linkage retry policy, refund accounting boundaries, and the payment data needed by project 3.
 
 ## 3. Meta connection and conversion delivery
 

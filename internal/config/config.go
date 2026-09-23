@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drldavis/mithril/internal/credentials"
 	"github.com/joho/godotenv"
 )
 
@@ -21,12 +22,13 @@ const (
 type Getenv func(string) string
 
 type Serve struct {
-	ClerkSecretKey  string
-	DatabaseURL     string
-	Environment     string
-	Port            int
-	ShutdownTimeout time.Duration
-	StaticDir       string
+	ClerkSecretKey    string
+	CredentialKeyring credentials.Keyring
+	DatabaseURL       string
+	Environment       string
+	Port              int
+	ShutdownTimeout   time.Duration
+	StaticDir         string
 }
 
 type Migrate struct {
@@ -54,6 +56,13 @@ func LoadServe(getenv Getenv) (Serve, error) {
 	if clerkSecretKey == "" {
 		return Serve{}, errors.New("CLERK_SECRET_KEY is required")
 	}
+	credentialKeyring, err := credentials.ParseKeyring(
+		strings.TrimSpace(getenv("CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID")),
+		getenv("CREDENTIAL_ENCRYPTION_KEYS"),
+	)
+	if err != nil {
+		return Serve{}, err
+	}
 
 	port, err := parsePort(getenv("PORT"))
 	if err != nil {
@@ -66,12 +75,13 @@ func LoadServe(getenv Getenv) (Serve, error) {
 	}
 
 	return Serve{
-		ClerkSecretKey:  clerkSecretKey,
-		DatabaseURL:     databaseURL,
-		Environment:     environment(getenv),
-		Port:            port,
-		ShutdownTimeout: defaultShutdown,
-		StaticDir:       staticDir,
+		ClerkSecretKey:    clerkSecretKey,
+		CredentialKeyring: credentialKeyring,
+		DatabaseURL:       databaseURL,
+		Environment:       environment(getenv),
+		Port:              port,
+		ShutdownTimeout:   defaultShutdown,
+		StaticDir:         staticDir,
 	}, nil
 }
 
