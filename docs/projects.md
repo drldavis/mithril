@@ -19,6 +19,26 @@ Write each project's detailed spec when that project is ready to start, using wh
 
 Start with the application foundation. Square integration and Meta authorization can then progress independently. Prove a Square payment can reach Meta as a test event as soon as those paths meet. Reporting can proceed once Meta authorization works; it does not require waiting for live conversion attribution. Finish the dashboard and activate the pilot after the integrated checks pass.
 
+## Parallel delivery strategy
+
+After the application foundation is complete, the following work can proceed in parallel:
+
+- Build the Square integration.
+- Build the Meta connection and asset-selection flow. Within Project 3, treat this as a separate phase from conversion delivery because it does not depend on Square.
+- Build Meta reporting after the Meta connection contract is established; it does not depend on conversion delivery.
+- Build conversion transformation and CAPI delivery against representative Square payment fixtures once the shared payment contract is established. Connect it to the real Square integration when both are ready.
+- Build the dashboard frontend against representative API fixtures once the dashboard contract is established. Connect it to the real backend projections when Projects 2–4 are ready.
+
+Agree on these narrow contracts before dependent implementation begins:
+
+- **Square payment to Meta delivery:** payment identity, completion time, amount, currency, available customer identifiers, and eligibility outcome.
+- **Meta connection to delivery and reporting:** selected ad account and dataset, connection state, timezone, and currency.
+- **Backend to dashboard:** date-range behavior, totals, coverage, unmatched reasons, delivery warnings, reporting freshness, and the distinction between zero and unavailable data.
+
+Each contract should define field types, state and error values, money and date semantics, and representative success, empty, stale, and failure examples. Keep provider-specific storage, polling, retry, and API-client details inside the owning project so they can change without blocking consumers.
+
+Parallel branches must coordinate migration numbers and keep changes to shared composition files, routing, configuration, the frontend application root, and dependency lockfiles small. Integrate each contract with fixtures before assembling the end-to-end workflow.
+
 ## 1. Application foundation
 
 **Outcome:** Kevin can securely access a working website hosted on Railway.
