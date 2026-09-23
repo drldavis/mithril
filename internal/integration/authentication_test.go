@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -168,6 +169,56 @@ func TestAuthenticationHTTPFailuresUseSafeStableErrors(t *testing.T) {
 	}
 }
 
+func TestAuthenticationRequiresOneOrganizationMembership(t *testing.T) {
+	pool := migratedPostgres(t)
+	trustedKey := integrationRSAKey(t)
+	trustedSource := &integrationSigningKeySource{keys: map[string]*clerk.JSONWebKey{
+		"trusted": integrationPublicJWK("trusted", trustedKey),
+	}}
+	token := integrationToken(t, trustedKey, "trusted", authenticationTestTime.Add(time.Hour), "user_memberships", "org_first")
+
+	tests := []struct {
+		name       string
+		directory  *organizationDirectoryStub
+		wantStatus int
+	}{
+		{
+			name: "multiple memberships",
+			directory: &organizationDirectoryStub{
+				soleMembershipSet: true,
+				soleMembership:    false,
+			},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "membership lookup unavailable",
+			directory: &organizationDirectoryStub{
+				membershipErr: errors.New("directory unavailable"),
+			},
+			wantStatus: http.StatusServiceUnavailable,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			router := identityRouter(
+				t,
+				pool,
+				trustedSource,
+				test.directory,
+				slog.New(slog.NewTextHandler(io.Discard, nil)),
+			)
+			_, status, err := requestMe(router, token)
+			if err != nil {
+				t.Fatalf("request protected context: %v", err)
+			}
+			if status != test.wantStatus {
+				t.Fatalf("status = %d, want %d", status, test.wantStatus)
+			}
+		})
+	}
+}
+
 func authenticationSecrets(header string) []string {
 	if header == "" {
 		return nil
@@ -229,18 +280,33 @@ func integrationToken(t *testing.T, privateKey *rsa.PrivateKey, keyID string, ex
 }
 
 type organizationDirectoryStub struct {
-	calls int
-	err   error
-	mu    sync.Mutex
-	names map[string]string
+	membershipErr     error
+	mu                sync.Mutex
+	nameCalls         int
+	nameErr           error
+	names             map[string]string
+	soleMembershipSet bool
+	soleMembership    bool
+}
+
+func (directory *organizationDirectoryStub) HasSoleOrganizationMembership(_ context.Context, _, _ string) (bool, error) {
+	directory.mu.Lock()
+	defer directory.mu.Unlock()
+	if directory.membershipErr != nil {
+		return false, directory.membershipErr
+	}
+	if directory.soleMembershipSet {
+		return directory.soleMembership, nil
+	}
+	return true, nil
 }
 
 func (directory *organizationDirectoryStub) OrganizationName(_ context.Context, organizationID string) (string, error) {
 	directory.mu.Lock()
 	defer directory.mu.Unlock()
-	directory.calls++
-	if directory.err != nil {
-		return "", directory.err
+	directory.nameCalls++
+	if directory.nameErr != nil {
+		return "", directory.nameErr
 	}
 	return directory.names[organizationID], nil
 }
@@ -248,5 +314,12 @@ func (directory *organizationDirectoryStub) OrganizationName(_ context.Context, 
 func (directory *organizationDirectoryStub) CallCount() int {
 	directory.mu.Lock()
 	defer directory.mu.Unlock()
-	return directory.calls
+	return directory.nameCalls
+}
+
+func (directory *organizationDirectoryStub) SetSoleMembership(hasSoleMembership bool) {
+	directory.mu.Lock()
+	defer directory.mu.Unlock()
+	directory.soleMembershipSet = true
+	directory.soleMembership = hasSoleMembership
 }

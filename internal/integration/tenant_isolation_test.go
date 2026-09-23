@@ -92,7 +92,7 @@ func TestTenantIdentityProvisioningAndIsolationThroughHTTP(t *testing.T) {
 		t.Fatal("steady-state request called the Clerk organization directory")
 	}
 
-	unavailableDirectory := &organizationDirectoryStub{err: errors.New("directory unavailable")}
+	unavailableDirectory := &organizationDirectoryStub{nameErr: errors.New("directory unavailable")}
 	routerWithoutDirectory := identityRouter(t, pool, keySource, unavailableDirectory, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	secondUserToken := integrationToken(t, privateKey, "trusted", authenticationTestTime.Add(time.Hour), "user_second", "org_concurrent")
 	secondUser, status, err := requestMe(routerWithoutDirectory, secondUserToken)
@@ -126,6 +126,11 @@ func TestTenantIdentityProvisioningAndIsolationThroughHTTP(t *testing.T) {
 	}
 	if otherTenant.Tenant.ID == first.Tenant.ID || otherTenant.User.ID == first.User.ID || otherTenant.Tenant.Name != "Other Tenant" {
 		t.Fatalf("other tenant response = %+v, first = %+v", otherTenant, first)
+	}
+
+	directory.SetSoleMembership(false)
+	if _, status, err := requestMe(router, concurrentToken); err != nil || status != http.StatusForbidden {
+		t.Fatalf("existing user with multiple memberships status = %d, error = %v; want 403", status, err)
 	}
 }
 

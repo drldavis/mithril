@@ -5,10 +5,20 @@ import { defineConfig } from "vitest/config";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const environment = loadEnv(mode, repositoryRoot, "VITE_");
   const apiOrigin = environment.VITE_API_ORIGIN ?? "http://localhost:8080";
   const frontendPort = Number.parseInt(environment.VITE_PORT ?? "5173", 10);
+
+  if (
+    command === "build" &&
+    (environment.VITE_CLERK_PUBLISHABLE_KEY === undefined ||
+      environment.VITE_CLERK_PUBLISHABLE_KEY.trim() === "")
+  ) {
+    throw new Error(
+      "VITE_CLERK_PUBLISHABLE_KEY is required for production builds",
+    );
+  }
 
   return {
     envDir: repositoryRoot,

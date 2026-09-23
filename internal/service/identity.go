@@ -33,6 +33,7 @@ type IdentityStore interface {
 }
 
 type OrganizationDirectory interface {
+	HasSoleOrganizationMembership(context.Context, string, string) (bool, error)
 	OrganizationName(context.Context, string) (string, error)
 }
 
@@ -47,6 +48,13 @@ func NewIdentityService(identityStore IdentityStore, directory OrganizationDirec
 
 func (identityService *IdentityService) Resolve(ctx context.Context, clerkUserID, clerkOrgID string) (RequestIdentity, error) {
 	if clerkOrgID == "" {
+		return RequestIdentity{}, ErrForbidden
+	}
+	hasSoleMembership, err := identityService.directory.HasSoleOrganizationMembership(ctx, clerkUserID, clerkOrgID)
+	if err != nil {
+		return RequestIdentity{}, ErrServiceUnavailable
+	}
+	if !hasSoleMembership {
 		return RequestIdentity{}, ErrForbidden
 	}
 

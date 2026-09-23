@@ -7,8 +7,8 @@ Mithril connects completed Square payments to Meta and reports attributed revenu
 Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 
 1. Run `npm ci --prefix web` to install frontend dependencies.
-2. Run `npm run build --prefix web` to create the initial frontend assets required by the Go server.
-3. Copy `.env.example` to `.env.local`, add the Clerk development instance's publishable and secret keys, and replace the example credential-encryption key with a freshly generated 32-byte base64 value such as the output of `openssl rand -base64 32`.
+2. Copy `.env.example` to `.env.local`, add the Clerk development instance's publishable and secret keys, and replace the example credential-encryption key with a freshly generated 32-byte base64 value such as the output of `openssl rand -base64 32`.
+3. Run `npm run build --prefix web` to create the initial frontend assets required by the Go server.
 4. Run `make docker-up` to start PostgreSQL.
 5. Run `make migrate` to create the database schema.
 6. Run `make dev` to start the Go and Vite development servers together under a Worktrunk tether. You can alternatively run `make dev-api` and `make dev-web` in separate terminals without a tether.
@@ -35,10 +35,12 @@ Run `make generate` after changing SQL queries or migrations. `make generate-che
 Before deploying, configure the Clerk instance as an invitation-only, organization-based application:
 
 1. On the Clerk **Access mode** page, select **Invite-only**.
-2. Enable Organizations with **Membership required**.
+2. Enable Organizations with **Membership optional**.
 3. Disable user-created Organizations in Organization settings.
 4. Create the **Pineapple Carpet Cleaning** Organization in the Clerk Dashboard.
 5. Invite each authorized user and add them to that Organization. Do not expose public sign-up or organization-creation UI in Mithril.
+
+Mithril automatically activates a signed-in user's sole Organization. Accounts with no Organization membership are denied access, and accounts with multiple memberships are not supported yet.
 
 Set `CLERK_SECRET_KEY` only as a runtime variable. `VITE_CLERK_PUBLISHABLE_KEY` is browser-safe and must be available to the Vite build. For the Docker image, pass it as `--build-arg VITE_CLERK_PUBLISHABLE_KEY=...`; configure the corresponding build variable in Railway.
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"time"
 
 	"github.com/drldavis/mithril/internal/auth"
@@ -23,6 +24,7 @@ import (
 
 type Application struct {
 	address             string
+	closeDatabase       func()
 	logger              *slog.Logger
 	providerCredentials *service.ProviderCredentialService
 	router              *echo.Echo
@@ -30,36 +32,49 @@ type Application struct {
 	supervisor          *background.Supervisor
 }
 
+type Dependencies struct {
+	CloseDatabase       func()
+	DatabaseHealth      handler.DatabaseHealth
+	ProtectedRoutes     *httpapi.ProtectedRoutes
+	ProviderCredentials *service.ProviderCredentialService
+}
+
 func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Logger) error {
 	pool, err := database.Open(ctx, applicationConfig.DatabaseURL)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
-
 	providerCredentials := service.NewProviderCredentialService(
 		store.NewProviderConnectionStore(pool),
 		credentials.NewVault(applicationConfig.CredentialKeyring),
 	)
-	application, err := New(applicationConfig, logger, pool, protectedRoutes(applicationConfig.ClerkSecretKey, pool), providerCredentials)
+	application, err := New(applicationConfig, logger, Dependencies{
+		CloseDatabase:       pool.Close,
+		DatabaseHealth:      pool,
+		ProtectedRoutes:     protectedRoutes(applicationConfig.ClerkSecretKey, pool),
+		ProviderCredentials: providerCredentials,
+	})
 	if err != nil {
+		pool.Close()
 		return err
 	}
 	return application.Run(ctx)
 }
 
-func New(applicationConfig config.Serve, logger *slog.Logger, databaseHealth interface {
-	Ping(context.Context) error
-}, protected *httpapi.ProtectedRoutes, providerCredentials *service.ProviderCredentialService,
-) (*Application, error) {
-	router, err := httpapi.New(databaseHealth, applicationConfig.StaticDir, logger, protected)
+func New(applicationConfig config.Serve, logger *slog.Logger, dependencies Dependencies) (*Application, error) {
+	router, err := httpapi.New(dependencies.DatabaseHealth, applicationConfig.StaticDir, logger, dependencies.ProtectedRoutes)
 	if err != nil {
 		return nil, err
 	}
+	closeDatabase := dependencies.CloseDatabase
+	if closeDatabase == nil {
+		closeDatabase = func() {}
+	}
 	return &Application{
 		address:             fmt.Sprintf(":%d", applicationConfig.Port),
+		closeDatabase:       closeDatabase,
 		logger:              logger,
-		providerCredentials: providerCredentials,
+		providerCredentials: dependencies.ProviderCredentials,
 		router:              router,
 		shutdownTimeout:     applicationConfig.ShutdownTimeout,
 		supervisor:          background.NewSupervisor(logger),
@@ -77,24 +92,28 @@ func protectedRoutes(clerkSecretKey string, pool *pgxpool.Pool) *httpapi.Protect
 }
 
 func (application *Application) Run(ctx context.Context) error {
-	application.supervisor.Start(ctx)
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	application.router.Server.BaseContext = func(net.Listener) context.Context {
+		return runCtx
+	}
+	application.supervisor.Start(runCtx)
 	serverResult := make(chan error, 1)
 	go func() {
-		application.logger.InfoContext(ctx, "HTTP server starting", "address", application.address)
+		application.logger.InfoContext(runCtx, "HTTP server starting", "address", application.address)
 		serverResult <- application.router.Start(application.address)
 	}()
 
 	select {
 	case err := <-serverResult:
-		application.supervisor.Stop()
-		waitCtx, cancel := context.WithTimeout(context.Background(), application.shutdownTimeout)
-		defer cancel()
-		_ = application.supervisor.Wait(waitCtx)
+		cancelRun()
+		shutdownErr := application.shutdown()
 		if err != nil && !httpapi.IsServerClosed(err) {
-			return fmt.Errorf("serve HTTP: %w", err)
+			return errors.Join(fmt.Errorf("serve HTTP: %w", err), shutdownErr)
 		}
-		return nil
+		return shutdownErr
 	case <-ctx.Done():
+		cancelRun()
 		return application.shutdown()
 	}
 }
@@ -105,14 +124,36 @@ func (application *Application) shutdown() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), application.shutdownTimeout)
 	defer cancel()
 
-	serverErr := application.router.Shutdown(shutdownCtx)
-	loopErr := application.supervisor.Wait(shutdownCtx)
-	if errors.Is(loopErr, context.DeadlineExceeded) {
-		application.logger.Warn("background loops exceeded shutdown deadline")
+	type componentResult struct {
+		name string
+		err  error
 	}
-	if serverErr != nil || loopErr != nil {
-		return errors.Join(serverErr, loopErr)
+	results := make(chan componentResult, 3)
+	go func() {
+		results <- componentResult{name: "HTTP server", err: application.router.Shutdown(shutdownCtx)}
+	}()
+	go func() {
+		results <- componentResult{name: "background loops", err: application.supervisor.Wait(shutdownCtx)}
+	}()
+	go func() {
+		application.closeDatabase()
+		results <- componentResult{name: "database"}
+	}()
+
+	remaining := 3
+	var shutdownErrors []error
+	for remaining > 0 {
+		select {
+		case result := <-results:
+			remaining--
+			if result.err != nil {
+				shutdownErrors = append(shutdownErrors, fmt.Errorf("stop %s: %w", result.name, result.err))
+			}
+		case <-shutdownCtx.Done():
+			application.logger.Warn("application exceeded shutdown deadline", "remaining_components", remaining)
+			return errors.Join(append(shutdownErrors, shutdownCtx.Err(), application.router.Close())...)
+		}
 	}
 	application.logger.Info("application stopped")
-	return nil
+	return errors.Join(shutdownErrors...)
 }

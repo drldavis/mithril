@@ -17,7 +17,8 @@ dev-web:
 	npm --prefix web run dev
 
 docker-build:
-	docker build -t mithril .
+	test -n "$(VITE_CLERK_PUBLISHABLE_KEY)"
+	docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY="$(VITE_CLERK_PUBLISHABLE_KEY)" -t mithril .
 
 docker-down:
 	docker compose --env-file .env.local down
@@ -56,4 +57,6 @@ test:
 typecheck:
 	npm --prefix web run typecheck
 
-verify: generate-check format-check lint typecheck test build docker-build
+verify: generate-check format-check lint typecheck test
+	$(MAKE) build VITE_CLERK_PUBLISHABLE_KEY=pk_test_mithril_verification
+	$(MAKE) docker-build VITE_CLERK_PUBLISHABLE_KEY=pk_test_mithril_verification

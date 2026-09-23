@@ -39,6 +39,24 @@ export function AuthenticationGate({
   if (!session.isSignedIn) {
     return signIn;
   }
+  if (session.organizationAccess === "loading") {
+    return <StatusPanel message="Loading your business…" />;
+  }
+  if (session.organizationAccess === "missing") {
+    return (
+      <StatusPanel message="Your account does not have access to an organization." />
+    );
+  }
+  if (session.organizationAccess === "multiple") {
+    return (
+      <StatusPanel message="Mithril does not support accounts that belong to multiple organizations yet." />
+    );
+  }
+  if (session.organizationAccess === "failed") {
+    return (
+      <StatusPanel message="Mithril couldn't activate your organization. Please try again later." />
+    );
+  }
 
   return (
     <SignedInGate

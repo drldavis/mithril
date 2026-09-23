@@ -164,7 +164,7 @@ make docker-build
 
 ### Outcome
 
-An invited Clerk user with an active organization can open the website, be atomically mapped to internal Tenant and User records, see the Tenant name, and sign out. Invalid, unavailable, organization-less, and cross-tenant sessions produce the approved behavior without leaking token or external identity details.
+An invited Clerk user with exactly one Organization membership can open the website without an organization chooser, be atomically mapped to internal Tenant and User records, see the Tenant name, and sign out. Invalid, unavailable, organization-less, multiple-organization, and cross-tenant sessions produce the approved behavior without leaking token or external identity details.
 
 ### Depends on
 
@@ -199,6 +199,7 @@ Create or modify:
 - `web/src/main.tsx`
 - `web/src/App.tsx`
 - `web/src/auth/AuthenticationGate.tsx`
+- `web/src/auth/ClerkApplication.test.tsx`
 - `web/src/auth/ClerkSession.ts`
 - `web/src/api/ApiError.ts`
 - `web/src/api/MeApi.ts`
@@ -210,16 +211,16 @@ Create or modify:
 ### Changes
 
 1. Configure `sqlc` for PostgreSQL/`pgx` and add identity queries. Keep generated code in `internal/store`; wrap the generated queries with an identity store that owns transaction boundaries.
-2. Add narrow Clerk boundaries: a token verifier that returns verified Clerk user and active-organization claims, and a directory client that returns the organization display name during first provisioning. Use Clerk's Go SDK in production.
+2. Add narrow Clerk boundaries: a token verifier that returns verified Clerk user and active-organization claims, and a directory client that confirms the user has exactly one Organization membership matching the active organization before returning the organization display name during first provisioning. Use Clerk's Go SDK in production.
 3. Cache Clerk signing keys by key ID for a bounded lifetime. A new key ID causes a fresh fetch. Distinguish caller authentication failures from Clerk/JWKS availability failures without logging the bearer token.
-4. Implement `IdentityService.Resolve`: reject a missing active organization; use a read-only fast path for an existing matching User/Tenant; resolve an existing Tenant by Clerk organization ID when only the User is missing; fetch the organization name only when the Tenant itself must be provisioned; and call one transactional store operation to insert/select Tenant and User under unique constraints.
+4. Implement `IdentityService.Resolve`: reject a missing active organization; verify through Clerk that the user has exactly one Organization membership matching that active organization; use a read-only database path for an existing matching User/Tenant; resolve an existing Tenant by Clerk organization ID when only the User is missing; fetch the organization name only when the Tenant itself must be provisioned; and call one transactional store operation to insert/select Tenant and User under unique constraints.
 5. In the provisioning transaction, never update an existing User to a different Tenant. Roll back and return `forbidden` on mismatch. Concurrent first requests must converge on the same records.
 6. Add protected-route middleware that parses the exact `Bearer <token>` form, invokes the verifier and identity service, and attaches one immutable `RequestIdentity` containing internal UUIDs and the Tenant name. The middleware depends on service interfaces, not generated queries.
 7. Implement `GET /api/v1/me` as a mapping from `RequestIdentity` to the approved response. It performs no additional Clerk or database work after middleware resolution.
 8. Extend the error renderer with the approved stable codes and safe messages. Include the request ID in every API error and response headers. Map invalid tokens to 401, missing organization or identity mismatch to 403, transient Clerk/PostgreSQL failures to 503, and unexpected failures to 500.
 9. Install and configure Clerk React. The browser receives only the publishable key; the Docker build accepts it as a non-secret build argument. `CLERK_SECRET_KEY` remains runtime-only in Railway.
-10. Implement the authentication gate and protected shell. Loading shows a stable loading state; signed-out users see Clerk's sign-in experience; signed-in users obtain the current token and run `MeApi.get` through Effect; the client decodes both success and error envelopes before updating React.
-11. Render the Tenant name and sign-out control on success. Handle 401 by returning to sign-in, 403 with the missing-organization/unauthorized state, 503 with a retry action, and malformed/unexpected responses with a generic safe failure.
+10. Configure Clerk Organization membership as optional, then implement the authentication gate and protected shell. Loading shows a stable loading state; signed-out users see Clerk's sign-in experience; a signed-in user's sole Organization membership is activated automatically; zero or multiple memberships are denied before calling the protected API; and an active single-Organization user obtains the current token and runs `MeApi.get` through Effect. The client decodes both success and error envelopes before updating React.
+11. Render the Tenant name and sign-out control on success. Handle unsupported multiple-Organization membership before the API call, 401 by returning to sign-in, 403 with the missing-organization/unauthorized state, 503 with a retry action, and malformed/unexpected responses with a generic safe failure.
 12. Sign-out calls Clerk directly and clears protected UI state. The backend exposes no sign-in, refresh, or sign-out endpoint.
 13. Document the required Clerk production configuration: disable public sign-up and self-service Organization creation, create the Pineapple Carpet Cleaning Organization operationally, and grant access only through explicit invitations. Treat these dashboard settings as deployment prerequisites rather than application code.
 
@@ -229,7 +230,7 @@ Create or modify:
 - Clerk user and organization IDs are never accepted from request paths, queries, or bodies and are never returned by `/api/v1/me`.
 - Tenant provisioning and User provisioning succeed or roll back together.
 - An existing User is never moved between tenants by presenting another active organization.
-- The steady-state request performs no database write and no organization-directory call.
+- The steady-state identity path performs no database write or Organization display-data lookup. Every protected request still checks the user's current Organization membership count through Clerk because the signed token does not contain that count.
 - Authorization headers, tokens, cookies, Clerk secret keys, and raw database errors never appear in logs or responses.
 
 ### Tests
@@ -237,12 +238,14 @@ Create or modify:
 - Through HTTP, cover missing, malformed, expired, bad-signature, unknown-key, and valid Clerk tokens using locally signed tokens and a test JWKS/Clerk boundary.
 - Observe Clerk/JWKS transport failure returning 503 and unknown signing key returning 401.
 - Observe a valid token without active organization returning 403.
+- Observe a valid active-organization token returning 403 when Clerk reports zero, multiple, or mismatched Organization memberships, including when the user previously had access.
+- Observe a Clerk membership lookup failure returning 503 rather than trusting the browser-side check.
 - Send concurrent first `/api/v1/me` requests and observe one Tenant and User identity through subsequent API responses.
 - Provision a new User into an existing Tenant while the Clerk organization-directory boundary is unavailable and observe success without a directory call.
 - Present the same Clerk user with a different organization and observe 403 without changing the original authorized response.
 - Exercise two tenant identities and prove neither request can resolve the other's internal context.
 - Capture HTTP responses and structured logs for failed authentication and verify the presented token is absent.
-- In rendered frontend tests, cover Clerk loading, signed out, successful Tenant shell, 401, 403, retryable 503, malformed response, retry, and sign-out. Substitute only the Clerk session and HTTP boundaries.
+- In rendered frontend tests, cover Clerk loading, signed out, automatic activation of one Organization membership, denial of zero or multiple memberships before the protected API, successful Tenant shell, 401, 403, retryable 503, malformed response, retry, and sign-out. Substitute only the Clerk SDK and HTTP boundaries.
 
 ### Verification
 
@@ -385,7 +388,7 @@ Then perform the deployment checks when Railway and Clerk configuration are avai
 2. Confirm a failed CI check does not deploy and a deliberately failing migration in a disposable branch does not replace the serving release.
 3. In a disposable branch/deployment, start the application in a deliberately unhealthy state and confirm Railway does not route traffic to it while the previous healthy release remains available.
 4. Confirm an uninvited visitor cannot register, create an Organization, or obtain protected application context.
-5. Invite Kevin, activate the Pineapple Carpet Cleaning Clerk Organization, sign in, observe the protected tenant shell, and sign out.
+5. Invite Kevin to the Pineapple Carpet Cleaning Clerk Organization, sign in, confirm Mithril activates that sole membership without presenting an organization chooser, observe the protected tenant shell, and sign out.
 6. Confirm an unauthenticated browser cannot load protected application context and `/api/v1/me` returns 401.
 7. Restart or redeploy the service and confirm the internal Tenant/User state persists.
 

@@ -39,6 +39,36 @@ describe("App", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("waits for the user's organization before calling the protected API", () => {
+    const fetcher = vi.fn<Fetch>();
+    renderApplication(fetcher, testSession({ organizationAccess: "loading" }));
+
+    expect(screen.getByText("Loading your business…")).toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("denies a user without an organization before calling the protected API", () => {
+    const fetcher = vi.fn<Fetch>();
+    renderApplication(fetcher, testSession({ organizationAccess: "missing" }));
+
+    expect(
+      screen.getByText("Your account does not have access to an organization."),
+    ).toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("denies a user with multiple organizations before calling the protected API", () => {
+    const fetcher = vi.fn<Fetch>();
+    renderApplication(fetcher, testSession({ organizationAccess: "multiple" }));
+
+    expect(
+      screen.getByText(
+        "Mithril does not support accounts that belong to multiple organizations yet.",
+      ),
+    ).toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("loads and renders the active tenant through the Effect client", async () => {
     const fetcher = responseFetcher(meResponse("Pineapple Carpet Cleaning"));
     renderApplication(fetcher);
@@ -233,6 +263,7 @@ function testSession(overrides: Partial<ClerkSession> = {}): ClerkSession {
     identityKey: "session-current:org-current",
     isLoaded: true,
     isSignedIn: true,
+    organizationAccess: "ready",
     getToken: vi.fn(async () => "clerk-session-token"),
     signOut: vi.fn(async () => undefined),
     ...overrides,
