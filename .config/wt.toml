@@ -1,0 +1,38 @@
+# Lets multiple worktrees run their own Go server, Vite server, and PostgreSQL
+# instance at the same time on deterministic per-branch ports.
+
+[[pre-start]]
+copy-ignored = "wt step copy-ignored"
+
+[[pre-start]]
+ensure-env = "[ -f .env.local ] || cp .env.example .env.local"
+
+[[pre-start]]
+set-env = """
+sed -i '' \
+  -e "s|^COMPOSE_PROJECT_NAME=.*|COMPOSE_PROJECT_NAME=mithril_{{ branch | sanitize_db }}|" \
+  -e "s|^PORT=.*|PORT={{ (branch ~ '-backend') | hash_port }}|" \
+  -e "s|^POSTGRES_PORT=.*|POSTGRES_PORT={{ (branch ~ '-postgres') | hash_port }}|" \
+  -e "s|^DATABASE_URL=.*|DATABASE_URL=postgres://mithril:mithril@localhost:{{ (branch ~ '-postgres') | hash_port }}/mithril?sslmode=disable|" \
+  -e "s|^VITE_PORT=.*|VITE_PORT={{ (branch ~ '-frontend') | hash_port }}|" \
+  -e "s|^VITE_API_ORIGIN=.*|VITE_API_ORIGIN=http://localhost:{{ (branch ~ '-backend') | hash_port }}|" \
+  .env.local
+"""
+
+[[pre-start]]
+install-go = "go mod download"
+# node_modules is copied by copy-ignored when available. This verifies it and
+# fills any gaps without npm audit or registry revalidation delays.
+install-web = "npm install --prefix web --prefer-offline --no-audit --no-fund"
+
+[[pre-start]]
+build-web = "npm --prefix web run build"
+
+[[post-start]]
+docker-up = "docker compose -p mithril_{{ branch | sanitize_db }} --env-file .env.local up -d --wait postgres"
+
+[[post-start]]
+migrate = "make migrate"
+
+[pre-remove]
+docker-down = "docker compose -p mithril_{{ branch | sanitize_db }} --env-file .env.local down -v"

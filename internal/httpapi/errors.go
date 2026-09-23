@@ -1,0 +1,46 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/labstack/echo/v4"
+)
+
+type errorBody struct {
+	Error errorDetail `json:"error"`
+}
+
+type errorDetail struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id"`
+}
+
+func ErrorHandler(err error, c echo.Context) {
+	if c.Response().Committed {
+		return
+	}
+
+	status := http.StatusInternalServerError
+	code := "internal"
+	message := "An unexpected error occurred."
+
+	var httpError *echo.HTTPError
+	if errors.As(err, &httpError) {
+		status = httpError.Code
+	}
+	if status == http.StatusNotFound {
+		code = "not_found"
+		message = "The requested resource was not found."
+	}
+
+	response := errorBody{Error: errorDetail{
+		Code:      code,
+		Message:   message,
+		RequestID: c.Response().Header().Get(echo.HeaderXRequestID),
+	}}
+	if writeErr := c.JSON(status, response); writeErr != nil {
+		c.Logger().Error(writeErr)
+	}
+}

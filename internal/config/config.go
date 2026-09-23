@@ -1,0 +1,105 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/joho/godotenv"
+)
+
+const (
+	defaultMigrationsDir = "db/migrations"
+	defaultPort          = 8080
+	defaultShutdown      = 10 * time.Second
+	defaultStaticDir     = "web/dist"
+)
+
+type Getenv func(string) string
+
+type Serve struct {
+	DatabaseURL     string
+	Environment     string
+	Port            int
+	ShutdownTimeout time.Duration
+	StaticDir       string
+}
+
+type Migrate struct {
+	DatabaseURL   string
+	Environment   string
+	MigrationsDir string
+}
+
+func LoadLocalEnvironment() error {
+	if err := godotenv.Load(".env.local"); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return errors.New("load .env.local")
+	}
+	return nil
+}
+
+func LoadServe(getenv Getenv) (Serve, error) {
+	databaseURL := strings.TrimSpace(getenv("DATABASE_URL"))
+	if databaseURL == "" {
+		return Serve{}, errors.New("DATABASE_URL is required")
+	}
+
+	port, err := parsePort(getenv("PORT"))
+	if err != nil {
+		return Serve{}, err
+	}
+
+	staticDir := strings.TrimSpace(getenv("STATIC_DIR"))
+	if staticDir == "" {
+		staticDir = defaultStaticDir
+	}
+
+	return Serve{
+		DatabaseURL:     databaseURL,
+		Environment:     environment(getenv),
+		Port:            port,
+		ShutdownTimeout: defaultShutdown,
+		StaticDir:       staticDir,
+	}, nil
+}
+
+func LoadMigrate(getenv Getenv) (Migrate, error) {
+	databaseURL := strings.TrimSpace(getenv("DATABASE_URL"))
+	if databaseURL == "" {
+		return Migrate{}, errors.New("DATABASE_URL is required")
+	}
+	migrationsDir := strings.TrimSpace(getenv("MIGRATIONS_DIR"))
+	if migrationsDir == "" {
+		migrationsDir = defaultMigrationsDir
+	}
+	return Migrate{
+		DatabaseURL:   databaseURL,
+		Environment:   environment(getenv),
+		MigrationsDir: migrationsDir,
+	}, nil
+}
+
+func environment(getenv Getenv) string {
+	value := strings.TrimSpace(getenv("APP_ENV"))
+	if value == "" {
+		return "development"
+	}
+	return value
+}
+
+func parsePort(value string) (int, error) {
+	if strings.TrimSpace(value) == "" {
+		return defaultPort, nil
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("PORT must be an integer between 1 and 65535")
+	}
+	return port, nil
+}

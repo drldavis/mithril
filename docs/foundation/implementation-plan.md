@@ -23,8 +23,8 @@ Browser
 
 Railway deployment
 ├── build multi-stage Docker image
-├── pre-deploy: mithril migrate → PostgreSQL
-├── start: mithril serve
+├── pre-deploy: migrate → PostgreSQL
+├── start: mithril
 └── /health gates traffic on PostgreSQL readiness
 
 Future provider service
@@ -32,7 +32,7 @@ Future provider service
     └── ProviderConnectionStore persists ciphertext scoped by Tenant
 ```
 
-Production uses one Railway web service and one Railway PostgreSQL service. Railway GitHub autodeploy must have **Wait for CI** enabled. CI verifies migrations against disposable PostgreSQL but never receives production database credentials. Railway runs `mithril migrate` as its pre-deploy command; migration failure blocks the new release.
+Production uses one Railway web service and one Railway PostgreSQL service. Railway GitHub autodeploy must have **Wait for CI** enabled. CI verifies migrations against disposable PostgreSQL but never receives production database credentials. Railway runs the dedicated `migrate` binary as its pre-deploy command; migration failure blocks the new release.
 
 ## Architecture constraints
 
@@ -67,6 +67,8 @@ Create or modify:
 - `.gitignore`
 - `.dockerignore`
 - `.env.example`
+- `.config/wt.toml`
+- `.worktreeinclude`
 - `README.md`
 - `Makefile`
 - `docker-compose.yml`
@@ -76,6 +78,7 @@ Create or modify:
 - `go.mod`
 - `go.sum`
 - `cmd/mithril/main.go`
+- `cmd/migrate/main.go`
 - `internal/app/app.go`
 - `internal/app/app_test.go`
 - `internal/background/supervisor.go`
@@ -87,6 +90,7 @@ Create or modify:
 - `internal/httpapi/errors.go`
 - `internal/httpapi/router.go`
 - `internal/httpapi/router_test.go`
+- `internal/logging/logging.go`
 - `internal/migrations/migrations.go`
 - `db/migrations/000001_foundation.up.sql`
 - `db/migrations/000001_foundation.down.sql`
@@ -106,9 +110,9 @@ Create or modify:
 
 ### Changes
 
-1. Initialize the Go module and install Echo v4, `pgx` v5, `golang-migrate`, structured local-log formatting, and test dependencies. Keep `main` limited to selecting the `serve` or `migrate` command and returning a nonzero exit status on failure.
-2. Add configuration loading with explicit development defaults only where safe. `serve` requires `DATABASE_URL`, validates `PORT`, accepts `STATIC_DIR`, and never logs environment values. Unknown commands and invalid configuration fail before opening a listener.
-3. Add `mithril migrate`, backed by the versioned migrations directory. It applies all pending migrations and treats “no change” as success.
+1. Initialize the Go module and install Echo v4, `pgx` v5, `golang-migrate`, structured local-log formatting, and test dependencies. Build separate `mithril` server and `migrate` entry points so each process has one responsibility and returns a nonzero exit status on failure.
+2. Add configuration loading with explicit development defaults only where safe. Both Go entry points load an optional root `.env.local` for local development without overriding existing process variables; Vite reads the same file through its native env loader. The server requires `DATABASE_URL`, validates `PORT`, accepts `STATIC_DIR`, and never logs environment values. Both binaries reject unexpected arguments, and invalid configuration fails before opening a listener or applying migrations.
+3. Add the dedicated `migrate` binary, backed by the versioned migrations directory. It applies all pending migrations and treats “no change” as success.
 4. Create the approved `tenants`, `users`, and `provider_connections` tables, constraints, foreign keys, indexes, and timestamps exactly as defined in `data-models.md`. Enable `pgcrypto` for `gen_random_uuid()` if the selected PostgreSQL version requires it. The down migration removes only objects created by this migration in dependency-safe order.
 5. Add the `pgxpool` connection boundary and a health handler. `GET /health` performs a bounded database ping and returns only `200 {"status":"ok"}` or `503 {"status":"unavailable"}`.
 6. Add a centralized JSON error renderer and request-ID middleware. Unknown `/api` and `/api/...` paths return the approved `404 not_found` envelope; they must never fall through to the SPA.
@@ -117,9 +121,10 @@ Create or modify:
 9. Implement graceful handling of `SIGINT` and `SIGTERM`: cancel the shared context, stop accepting HTTP requests, wait for HTTP and loop completion under one timeout, log timeout without secrets, and exit.
 10. Scaffold Vite, React, Effect, TypeScript, ESLint, Vitest, and Testing Library. Render a minimal application title in Step 1; Step 2 replaces it with the authentication gate. Configure relative same-origin API paths and the development proxy.
 11. Build a multi-stage Docker image: npm install/test-independent production build, Go build, and a minimal non-root runtime containing the binary, migrations, CA certificates/timezone data needed by integrations, and `web/dist`.
-12. Configure Railway as code to use the Dockerfile, `./mithril migrate` as the pre-deploy command, `./mithril serve` as the start command, `/health` as the health check, and a bounded health-check/restart policy. Document the required dashboard-only setting to link `main` and enable Wait for CI.
+12. Configure Railway as code to use the Dockerfile, `./migrate` as the pre-deploy command, `./mithril` as the start command, `/health` as the health check, and a bounded health-check/restart policy. Document the required dashboard-only setting to link `main` and enable Wait for CI.
 13. Add local PostgreSQL through Docker Compose plus Make targets for dependency startup, migration, frontend/backend development, formatting, linting, tests, builds, and Docker build. Document local environment setup without including real secrets.
 14. Add GitHub CI on pushes to `main` and pull requests. Use a PostgreSQL service and run migration verification, Go formatting/vetting/tests/build, frontend formatting/lint/typecheck/tests/build, and Docker build. Do not add a CI production-deploy secret or production migration step.
+15. Add the repository Worktrunk setup used by Reclaim, adapted for this web application. New worktrees copy ignored local environment/dependency files, assign deterministic per-branch Go/Vite/PostgreSQL ports and a collision-resistant Compose project name before fallible setup, install Go and npm dependencies, build initial frontend assets, start their own PostgreSQL instance, and apply migrations. The normal combined development target runs under a tether that owns both the Go and Vite process trees so they stop whenever the worktree disappears. Startup and removal derive the Compose identity directly from the branch so cleanup remains isolated even after partial initialization.
 
 ### Invariants and failure behavior
 
@@ -139,6 +144,7 @@ Create or modify:
 - Verify missing/invalid configuration prevents startup and does not print configuration values.
 - Render the Step 1 React application and verify its visible shell; run a production frontend build.
 - Build the final Docker image.
+- Dry-run the Worktrunk lifecycle hooks and verify their rendered ordering and distinct per-branch ports. Verify the generated environment configures Compose, Go, and Vite consistently.
 
 ### Verification
 

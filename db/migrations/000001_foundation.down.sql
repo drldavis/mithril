@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS provider_connections;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS tenants;

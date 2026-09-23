@@ -1,2 +1,10 @@
 docs/foundation/*.md
 !docs/foundation/implementation-plan.md
+
+.env
+.env.local
+*.tsbuildinfo
+bin/
+coverage/
+web/dist/
+web/node_modules/

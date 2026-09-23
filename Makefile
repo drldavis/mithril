@@ -1,0 +1,50 @@
+SHELL := /bin/sh
+
+.PHONY: build dev dev-api dev-web docker-build docker-down docker-up format format-check lint migrate test typecheck verify
+
+build:
+	npm --prefix web run build
+	go build -o bin/mithril ./cmd/mithril
+	go build -o bin/migrate ./cmd/migrate
+
+dev:
+	wt step tether -- $(MAKE) -j2 dev-api dev-web
+
+dev-api:
+	go run ./cmd/mithril
+
+dev-web:
+	npm --prefix web run dev
+
+docker-build:
+	docker build -t mithril .
+
+docker-down:
+	docker compose --env-file .env.local down
+
+docker-up:
+	docker compose --env-file .env.local up -d --wait postgres
+
+format:
+	gofmt -w $$(find cmd internal -name '*.go' -type f)
+	npm --prefix web run format
+
+format-check:
+	test -z "$$(gofmt -l $$(find cmd internal -name '*.go' -type f))"
+	npm --prefix web run format:check
+
+lint:
+	go vet ./cmd/... ./internal/...
+	npm --prefix web run lint
+
+migrate:
+	go run ./cmd/migrate
+
+test:
+	go test ./cmd/... ./internal/...
+	npm --prefix web run test
+
+typecheck:
+	npm --prefix web run typecheck
+
+verify: format-check lint typecheck test build docker-build
