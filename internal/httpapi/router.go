@@ -16,7 +16,12 @@ import (
 
 var fingerprintedAsset = regexp.MustCompile(`[-.][A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$`)
 
-func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.Logger) (*echo.Echo, error) {
+type ProtectedRoutes struct {
+	Authentication echo.MiddlewareFunc
+	Me             *handler.Me
+}
+
+func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.Logger, protected *ProtectedRoutes) (*echo.Echo, error) {
 	staticHandler, err := newStaticHandler(staticDir)
 	if err != nil {
 		return nil, err
@@ -51,6 +56,9 @@ func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.L
 
 	health := handler.NewHealth(databaseHealth)
 	e.GET("/health", health.Get)
+	if protected != nil {
+		e.GET("/api/v1/me", protected.Me.Get, protected.Authentication)
+	}
 	e.Any("/api", func(c echo.Context) error { return echo.ErrNotFound })
 	e.Any("/api/*", func(c echo.Context) error { return echo.ErrNotFound })
 	e.GET("/*", staticHandler)

@@ -33,6 +33,18 @@ func ErrorHandler(err error, c echo.Context) {
 	if status == http.StatusNotFound {
 		code = "not_found"
 		message = "The requested resource was not found."
+	} else if status == http.StatusBadRequest {
+		code = "invalid_request"
+		message = "The request is invalid."
+	} else if status == http.StatusUnauthorized {
+		code = "unauthenticated"
+		message = "Authentication is required."
+	} else if status == http.StatusForbidden {
+		code = "forbidden"
+		message = "You are not authorized for this tenant."
+	} else if status == http.StatusServiceUnavailable {
+		code = "service_unavailable"
+		message = "The service is temporarily unavailable."
 	}
 
 	response := errorBody{Error: errorDetail{

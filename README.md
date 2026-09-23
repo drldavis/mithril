@@ -4,11 +4,11 @@ Mithril connects completed Square payments to Meta and reports attributed revenu
 
 ## Local development
 
-Requirements: Go 1.25.11+, Node.js 24+, npm, and Docker.
+Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 
 1. Run `npm ci --prefix web` to install frontend dependencies.
 2. Run `npm run build --prefix web` to create the initial frontend assets required by the Go server.
-3. Copy `.env.example` to `.env.local`.
+3. Copy `.env.example` to `.env.local` and add the Clerk development instance's publishable and secret keys.
 4. Run `make docker-up` to start PostgreSQL.
 5. Run `make migrate` to create the database schema.
 6. Run `make dev` to start the Go and Vite development servers together under a Worktrunk tether. You can alternatively run `make dev-api` and `make dev-web` in separate terminals without a tether.
@@ -28,6 +28,20 @@ Run `wt switch --create <branch>` to create and initialize a worktree. Check the
 
 Run `make verify` for formatting checks, static analysis, tests, production builds, and the Docker build.
 
+Run `make generate` after changing SQL queries or migrations. `make generate-check` verifies that the checked-in `sqlc` output is current without relying on the worktree being clean.
+
+## Clerk
+
+Before deploying, configure the Clerk instance as an invitation-only, organization-based application:
+
+1. On the Clerk **Access mode** page, select **Invite-only**.
+2. Enable Organizations with **Membership required**.
+3. Disable user-created Organizations in Organization settings.
+4. Create the **Pineapple Carpet Cleaning** Organization in the Clerk Dashboard.
+5. Invite each authorized user and add them to that Organization. Do not expose public sign-up or organization-creation UI in Mithril.
+
+Set `CLERK_SECRET_KEY` only as a runtime variable. `VITE_CLERK_PUBLISHABLE_KEY` is browser-safe and must be available to the Vite build. For the Docker image, pass it as `--build-arg VITE_CLERK_PUBLISHABLE_KEY=...`; configure the corresponding build variable in Railway.
+
 ## Railway
 
 Create one web service from this repository and one PostgreSQL service. Reference the database's private `DATABASE_URL` from the web service. `railway.json` configures the Docker build, migration pre-deploy command, start command, and `/health` readiness check.
@@ -37,6 +51,7 @@ In the Railway service settings:
 - link deployments to the `main` branch;
 - enable **Wait for CI** so a failing GitHub Actions workflow blocks deployment;
 - provide all variables documented in `.env.example` rather than committing secrets;
+- expose `VITE_CLERK_PUBLISHABLE_KEY` to the Docker build and keep `CLERK_SECRET_KEY` runtime-only;
 - keep `STATIC_DIR=/app/web/dist` and `MIGRATIONS_DIR=/app/db/migrations` from the image unless the image layout changes.
 
 The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving process runs only `./mithril`; ordinary restarts do not execute migrations.

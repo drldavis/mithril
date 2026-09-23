@@ -1,5 +1,7 @@
 FROM node:24-alpine AS frontend
 WORKDIR /src/web
+ARG VITE_CLERK_PUBLISHABLE_KEY
+ENV VITE_CLERK_PUBLISHABLE_KEY=${VITE_CLERK_PUBLISHABLE_KEY}
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./

@@ -40,3 +40,22 @@ body {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
+
+.status-panel {
+  text-align: center;
+}
+
+button {
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  color: white;
+  background: #19342d;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #285347;
+}

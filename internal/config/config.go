@@ -21,6 +21,7 @@ const (
 type Getenv func(string) string
 
 type Serve struct {
+	ClerkSecretKey  string
 	DatabaseURL     string
 	Environment     string
 	Port            int
@@ -49,6 +50,10 @@ func LoadServe(getenv Getenv) (Serve, error) {
 	if databaseURL == "" {
 		return Serve{}, errors.New("DATABASE_URL is required")
 	}
+	clerkSecretKey := strings.TrimSpace(getenv("CLERK_SECRET_KEY"))
+	if clerkSecretKey == "" {
+		return Serve{}, errors.New("CLERK_SECRET_KEY is required")
+	}
 
 	port, err := parsePort(getenv("PORT"))
 	if err != nil {
@@ -61,6 +66,7 @@ func LoadServe(getenv Getenv) (Serve, error) {
 	}
 
 	return Serve{
+		ClerkSecretKey:  clerkSecretKey,
 		DatabaseURL:     databaseURL,
 		Environment:     environment(getenv),
 		Port:            port,

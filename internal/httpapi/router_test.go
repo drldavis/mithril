@@ -34,7 +34,7 @@ func TestHealthReportsDatabaseAvailabilityWithoutDetails(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			router, err := httpapi.New(test.database, staticDir, discardLogger())
+			router, err := httpapi.New(test.database, staticDir, discardLogger(), nil)
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
@@ -55,7 +55,7 @@ func TestHealthReportsDatabaseAvailabilityWithoutDetails(t *testing.T) {
 }
 
 func TestUnknownAPIRouteUsesErrorEnvelope(t *testing.T) {
-	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), discardLogger())
+	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), discardLogger(), nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -82,7 +82,7 @@ func TestUnknownAPIRouteUsesErrorEnvelope(t *testing.T) {
 func TestRequestLogUsesRouteWithoutQueryParameters(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), logger)
+	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), logger, nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -99,7 +99,7 @@ func TestRequestLogUsesRouteWithoutQueryParameters(t *testing.T) {
 }
 
 func TestFrontendRouteUsesSPAFallback(t *testing.T) {
-	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), discardLogger())
+	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), discardLogger(), nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -115,7 +115,7 @@ func TestFrontendRouteUsesSPAFallback(t *testing.T) {
 }
 
 func TestFrontendIndexIsNotCached(t *testing.T) {
-	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), discardLogger())
+	router, err := httpapi.New(healthBoundary{}, testStaticDir(t), discardLogger(), nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -139,7 +139,7 @@ func TestFingerprintedAssetIsCachedImmutably(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(assetDir, "index-AbCd1234.js"), []byte("asset"), 0o600); err != nil {
 		t.Fatalf("write test asset: %v", err)
 	}
-	router, err := httpapi.New(healthBoundary{}, staticDir, discardLogger())
+	router, err := httpapi.New(healthBoundary{}, staticDir, discardLogger(), nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -155,7 +155,7 @@ func TestFingerprintedAssetIsCachedImmutably(t *testing.T) {
 }
 
 func TestNewRequiresFrontendIndex(t *testing.T) {
-	_, err := httpapi.New(healthBoundary{}, t.TempDir(), discardLogger())
+	_, err := httpapi.New(healthBoundary{}, t.TempDir(), discardLogger(), nil)
 	if err == nil {
 		t.Fatal("New() error = nil, want missing frontend error")
 	}

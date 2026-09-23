@@ -1,9 +1,15 @@
-export function App() {
-  return (
-    <main className="app-shell">
-      <p className="eyebrow">Pineapple Attribution</p>
-      <h1>Mithril</h1>
-      <p>The application foundation is ready.</p>
-    </main>
-  );
+import { useMemo, type ReactNode } from "react";
+import { makeMeApi, type Fetch } from "./api/MeApi";
+import { AuthenticationGate } from "./auth/AuthenticationGate";
+import type { ClerkSession } from "./auth/ClerkSession";
+
+interface AppProps {
+  readonly fetcher?: Fetch;
+  readonly session: ClerkSession;
+  readonly signIn: ReactNode;
+}
+
+export function App({ fetcher, session, signIn }: AppProps) {
+  const meApi = useMemo(() => makeMeApi(fetcher), [fetcher]);
+  return <AuthenticationGate meApi={meApi} session={session} signIn={signIn} />;
 }

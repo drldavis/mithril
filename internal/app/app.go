@@ -7,10 +7,16 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/drldavis/mithril/internal/auth"
 	"github.com/drldavis/mithril/internal/background"
 	"github.com/drldavis/mithril/internal/config"
 	"github.com/drldavis/mithril/internal/database"
+	"github.com/drldavis/mithril/internal/handler"
 	"github.com/drldavis/mithril/internal/httpapi"
+	authmiddleware "github.com/drldavis/mithril/internal/middleware"
+	"github.com/drldavis/mithril/internal/service"
+	"github.com/drldavis/mithril/internal/store"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 )
 
@@ -29,7 +35,7 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 	}
 	defer pool.Close()
 
-	application, err := New(applicationConfig, logger, pool)
+	application, err := New(applicationConfig, logger, pool, protectedRoutes(applicationConfig.ClerkSecretKey, pool))
 	if err != nil {
 		return err
 	}
@@ -38,8 +44,8 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 
 func New(applicationConfig config.Serve, logger *slog.Logger, databaseHealth interface {
 	Ping(context.Context) error
-}) (*Application, error) {
-	router, err := httpapi.New(databaseHealth, applicationConfig.StaticDir, logger)
+}, protected *httpapi.ProtectedRoutes) (*Application, error) {
+	router, err := httpapi.New(databaseHealth, applicationConfig.StaticDir, logger, protected)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +56,16 @@ func New(applicationConfig config.Serve, logger *slog.Logger, databaseHealth int
 		shutdownTimeout: applicationConfig.ShutdownTimeout,
 		supervisor:      background.NewSupervisor(logger),
 	}, nil
+}
+
+func protectedRoutes(clerkSecretKey string, pool *pgxpool.Pool) *httpapi.ProtectedRoutes {
+	identityStore := store.NewIdentityStore(pool)
+	identityService := service.NewIdentityService(identityStore, auth.NewClerkDirectory(clerkSecretKey))
+	authentication := authmiddleware.NewAuthentication(auth.NewClerkVerifier(clerkSecretKey), identityService)
+	return &httpapi.ProtectedRoutes{
+		Authentication: authentication.Handle,
+		Me:             handler.NewMe(),
+	}
 }
 
 func (application *Application) Run(ctx context.Context) error {

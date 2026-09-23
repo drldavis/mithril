@@ -26,7 +26,7 @@ func TestApplicationStopsWhenContextIsCanceled(t *testing.T) {
 		Port:            0,
 		ShutdownTimeout: time.Second,
 		StaticDir:       staticDir,
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)), availableDatabase{})
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)), availableDatabase{}, nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}

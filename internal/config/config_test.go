@@ -62,8 +62,9 @@ func TestLoadServeRequiresDatabaseURL(t *testing.T) {
 func TestLoadServeRejectsInvalidPortWithoutLeakingDatabaseURL(t *testing.T) {
 	secretURL := "postgres://secret-user:secret-password@example.test/database"
 	_, err := config.LoadServe(environment(map[string]string{
-		"DATABASE_URL": secretURL,
-		"PORT":         "70000",
+		"CLERK_SECRET_KEY": "sk_test_synthetic",
+		"DATABASE_URL":     secretURL,
+		"PORT":             "70000",
 	}))
 	if err == nil {
 		t.Fatal("LoadServe() error = nil, want invalid port")
@@ -75,13 +76,23 @@ func TestLoadServeRejectsInvalidPortWithoutLeakingDatabaseURL(t *testing.T) {
 
 func TestLoadServeUsesSafeDefaults(t *testing.T) {
 	loaded, err := config.LoadServe(environment(map[string]string{
-		"DATABASE_URL": "postgres://localhost/mithril",
+		"CLERK_SECRET_KEY": "sk_test_synthetic",
+		"DATABASE_URL":     "postgres://localhost/mithril",
 	}))
 	if err != nil {
 		t.Fatalf("LoadServe() error = %v", err)
 	}
 	if loaded.Port != 8080 || loaded.StaticDir != "web/dist" || loaded.Environment != "development" {
 		t.Fatalf("LoadServe() = %+v, want safe development defaults", loaded)
+	}
+}
+
+func TestLoadServeRequiresClerkSecretKey(t *testing.T) {
+	_, err := config.LoadServe(environment(map[string]string{
+		"DATABASE_URL": "postgres://localhost/mithril",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "CLERK_SECRET_KEY") {
+		t.Fatalf("LoadServe() error = %v, want missing CLERK_SECRET_KEY", err)
 	}
 }
 

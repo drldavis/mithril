@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: build dev dev-api dev-web docker-build docker-down docker-up format format-check lint migrate test typecheck verify
+.PHONY: build dev dev-api dev-web docker-build docker-down docker-up format format-check generate generate-check lint migrate test typecheck verify
 
 build:
 	npm --prefix web run build
@@ -33,6 +33,15 @@ format-check:
 	test -z "$$(gofmt -l $$(find cmd internal -name '*.go' -type f))"
 	npm --prefix web run format:check
 
+generate:
+	sqlc generate
+
+generate-check:
+	@set -eu; snapshot=$$(mktemp -d); trap 'rm -rf "$$snapshot"' EXIT; \
+		cp -R internal/store "$$snapshot/store"; \
+		sqlc generate; \
+		diff -ru "$$snapshot/store" internal/store
+
 lint:
 	go vet ./cmd/... ./internal/...
 	npm --prefix web run lint
@@ -47,4 +56,4 @@ test:
 typecheck:
 	npm --prefix web run typecheck
 
-verify: format-check lint typecheck test build docker-build
+verify: generate-check format-check lint typecheck test build docker-build

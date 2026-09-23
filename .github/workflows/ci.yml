@@ -38,7 +38,11 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - uses: sqlc-dev/setup-sqlc@v5
+        with:
+          sqlc-version: "1.30.0"
       - run: npm ci --prefix web
+      - run: make generate-check
       - run: make format-check
       - run: make lint
       - run: make typecheck
