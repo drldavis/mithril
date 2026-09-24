@@ -24,7 +24,6 @@ export default defineRailway(() => {
     healthcheck: "/health",
     healthcheckTimeout: 120,
     deploy: {
-      restartPolicyType: "ON_FAILURE",
       restartPolicyMaxRetries: 3,
     },
     env: {
