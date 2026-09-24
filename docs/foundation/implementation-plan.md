@@ -73,7 +73,10 @@ Create or modify:
 - `Makefile`
 - `docker-compose.yml`
 - `Dockerfile`
-- `railway.json`
+- `.railway/railway.ts`
+- `.railway/tsconfig.json`
+- `package.json`
+- `package-lock.json`
 - `.github/workflows/ci.yml`
 - `go.mod`
 - `go.sum`
@@ -121,7 +124,7 @@ Create or modify:
 9. Implement graceful handling of `SIGINT` and `SIGTERM`: cancel the shared context, stop accepting HTTP requests, wait for HTTP and loop completion under one timeout, log timeout without secrets, and exit.
 10. Scaffold Vite, React, Effect, TypeScript, ESLint, Vitest, and Testing Library. Render a minimal application title in Step 1; Step 2 replaces it with the authentication gate. Configure relative same-origin API paths and the development proxy.
 11. Build a multi-stage Docker image: npm install/test-independent production build, Go build, and a minimal non-root runtime containing the binary, migrations, CA certificates/timezone data needed by integrations, and `web/dist`.
-12. Configure Railway as code to use the Dockerfile, `./migrate` as the pre-deploy command, `./mithril` as the start command, `/health` as the health check, and a bounded health-check/restart policy. Document the required dashboard-only setting to link `main` and enable Wait for CI.
+12. Configure Railway's project-level TypeScript infrastructure as code to create the application and PostgreSQL services, reference the database's private URL, deploy `main` only after its GitHub checks pass, use the Dockerfile, run `./migrate` as the pre-deploy command, start `./mithril`, check `/health`, and apply a bounded health-check/restart policy. Preserve externally supplied Clerk and encryption secrets without committing their values.
 13. Add local PostgreSQL through Docker Compose plus Make targets for dependency startup, migration, frontend/backend development, formatting, linting, tests, builds, and Docker build. Document local environment setup without including real secrets.
 14. Add GitHub CI on pushes to `main` and pull requests. Use a PostgreSQL service and run migration verification, Go formatting/vetting/tests/build, frontend formatting/lint/typecheck/tests/build, and Docker build. Do not add a CI production-deploy secret or production migration step.
 15. Add the repository Worktrunk setup used by Reclaim, adapted for this web application. New worktrees copy ignored local environment/dependency files, assign deterministic per-branch Go/Vite/PostgreSQL ports and a collision-resistant Compose project name before fallible setup, install Go and npm dependencies, build initial frontend assets, start their own PostgreSQL instance, and apply migrations. The normal combined development target runs under a tether that owns both the Go and Vite process trees so they stop whenever the worktree disappears. Startup and removal derive the Compose identity directly from the branch so cleanup remains isolated even after partial initialization.
@@ -384,7 +387,7 @@ make docker-build
 
 Then perform the deployment checks when Railway and Clerk configuration are available:
 
-1. Link Railway to `main`, enable Wait for CI, configure the PostgreSQL reference variables, set pre-deploy/start/health behavior from `railway.json`, and provide Clerk plus encryption variables. In Clerk, disable public registration and self-service Organization creation, create the Pineapple Carpet Cleaning Organization, and restrict membership to explicit invitations.
+1. Plan and apply `.railway/railway.ts`, provide the preserved Clerk and encryption variables, and generate the application's public domain. In Clerk, disable public registration and self-service Organization creation, create the Pineapple Carpet Cleaning Organization, and restrict membership to explicit invitations.
 2. Confirm a failed CI check does not deploy and a deliberately failing migration in a disposable branch does not replace the serving release.
 3. In a disposable branch/deployment, start the application in a deliberately unhealthy state and confirm Railway does not route traffic to it while the previous healthy release remains available.
 4. Confirm an uninvited visitor cannot register, create an Organization, or obtain protected application context.
@@ -395,7 +398,7 @@ Then perform the deployment checks when Railway and Clerk configuration are avai
 ## Explicit assumptions and carried risks
 
 - The Railway and Clerk projects, production domain, Organization, invited user, and secret values are external prerequisites unavailable in the repository. Implementation must report rather than fabricate any manual acceptance result that depends on them.
-- Railway's Wait for CI toggle is dashboard configuration and cannot be guaranteed by `railway.json`; `README.md` must make it an explicit release prerequisite.
+- Railway's generated public service domain and secret values remain operational configuration; `.railway/railway.ts` owns the project resources, GitHub check gating, service settings, and secret variable names.
 - Clerk's invitation-only access and disabled self-service Organization creation are dashboard configuration; `README.md` must make both explicit release prerequisites.
 - The frontend Clerk publishable key is safe browser configuration and may be supplied at Vite build time. No secret is accepted as a frontend build argument.
 - Testcontainers requires Docker locally. GitHub CI may use its declared PostgreSQL service instead of starting another container, but both paths execute the same observable persistence cases.

@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: build dev dev-api dev-web docker-build docker-down docker-up format format-check generate generate-check lint migrate test typecheck verify
+.PHONY: build dev dev-api dev-web docker-build docker-down docker-up format format-check generate generate-check lint migrate railway-check test typecheck verify
 
 build:
 	npm --prefix web run build
@@ -50,6 +50,9 @@ lint:
 migrate:
 	go run ./cmd/migrate
 
+railway-check:
+	npm run railway:check
+
 test:
 	go test ./cmd/... ./internal/...
 	npm --prefix web run test
@@ -57,6 +60,6 @@ test:
 typecheck:
 	npm --prefix web run typecheck
 
-verify: generate-check format-check lint typecheck test
+verify: generate-check format-check lint railway-check typecheck test
 	$(MAKE) build VITE_CLERK_PUBLISHABLE_KEY=pk_test_mithril_verification
 	$(MAKE) docker-build VITE_CLERK_PUBLISHABLE_KEY=pk_test_mithril_verification

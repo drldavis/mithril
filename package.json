@@ -1,0 +1,17 @@
+{
+  "name": "mithril-infrastructure",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "railway:check": "tsc --project .railway/tsconfig.json"
+  },
+  "dependencies": {
+    "railway": "3.11.0"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

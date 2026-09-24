@@ -6,7 +6,7 @@ Mithril connects completed Square payments to Meta and reports attributed revenu
 
 Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 
-1. Run `npm ci --prefix web` to install frontend dependencies.
+1. Run `npm ci` and `npm ci --prefix web` to install the Railway IaC and frontend dependencies.
 2. Copy `.env.example` to `.env.local`, add the Clerk development instance's publishable and secret keys, and replace the example credential-encryption key with a freshly generated 32-byte base64 value such as the output of `openssl rand -base64 32`.
 3. Run `npm run build --prefix web` to create the initial frontend assets required by the Go server.
 4. Run `make docker-up` to start PostgreSQL.
@@ -58,15 +58,17 @@ Key rotation is additive:
 
 ## Railway
 
-Create one web service from this repository and one PostgreSQL service. Reference the database's private `DATABASE_URL` from the web service. `railway.json` configures the Docker build, migration pre-deploy command, start command, and `/health` readiness check.
+Railway infrastructure is declared in `.railway/railway.ts`. It creates the Mithril service and PostgreSQL database, connects the database's private `DATABASE_URL`, deploys `main` only after its GitHub checks pass, and configures the Docker build, migration pre-deploy command, start command, restart policy, and `/health` readiness check.
 
-In the Railway service settings:
+The TypeScript IaC requires Node.js 22 or newer, the repository's root npm dependencies, and Railway CLI 5.42.1 or newer. To create or update the infrastructure:
 
-- link deployments to the `main` branch;
-- enable **Wait for CI** so a failing GitHub Actions workflow blocks deployment;
-- provide all variables documented in `.env.example` rather than committing secrets;
-- expose `VITE_CLERK_PUBLISHABLE_KEY` to the Docker build and keep `CLERK_SECRET_KEY` runtime-only;
-- keep both credential-encryption variables runtime-only and use a production key generated from cryptographically secure random bytes;
-- keep `STATIC_DIR=/app/web/dist` and `MIGRATIONS_DIR=/app/db/migrations` from the image unless the image layout changes.
+1. Run `npm ci`.
+2. Log in with `railway login`, then create or link the target Railway project.
+3. Run `railway config plan` and review the proposed changes.
+4. Run `railway config apply`.
+5. In the new Mithril service, set `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`, and `CREDENTIAL_ENCRYPTION_KEYS`. Their `preserve()` declarations keep Railway's current values out of source control and prevent later IaC applies from deleting them. The checked-in `CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID` must name the production key in that JSON object.
+6. Generate a public domain for the Mithril service and redeploy after setting the variables.
+
+Use a production credential-encryption key generated from cryptographically secure random bytes. `CLERK_SECRET_KEY` and both credential-encryption settings are server-only; `VITE_CLERK_PUBLISHABLE_KEY` is browser-safe and is also available to the Docker build. Keep `STATIC_DIR=/app/web/dist` and `MIGRATIONS_DIR=/app/db/migrations` from the image unless the image layout changes.
 
 The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving process runs only `./mithril`; ordinary restarts do not execute migrations.

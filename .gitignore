@@ -8,3 +8,4 @@ bin/
 coverage/
 web/dist/
 web/node_modules/
+node_modules/

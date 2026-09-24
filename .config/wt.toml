@@ -23,6 +23,9 @@ sed -i '' \
 install-go = "go mod download"
 # node_modules is copied by copy-ignored when available. This verifies it and
 # fills any gaps without npm audit or registry revalidation delays.
+install-infrastructure = "npm install --prefer-offline --no-audit --no-fund"
+
+[[pre-start]]
 install-web = "npm install --prefix web --prefer-offline --no-audit --no-fund"
 
 [[pre-start]]
