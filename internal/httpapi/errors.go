@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/drldavis/mithril/internal/service"
 	"github.com/labstack/echo/v4"
 )
 
@@ -45,6 +46,17 @@ func ErrorHandler(err error, c echo.Context) {
 	} else if status == http.StatusServiceUnavailable {
 		code = "service_unavailable"
 		message = "The service is temporarily unavailable."
+	}
+
+	switch {
+	case errors.Is(err, service.ErrConnectionNotReady):
+		status, code, message = http.StatusConflict, "connection_not_ready", "The connection requires authorization."
+	case errors.Is(err, service.ErrAssetUnavailable):
+		status, code, message = http.StatusConflict, "asset_unavailable", "The selected assets are unavailable."
+	case errors.Is(err, service.ErrProviderUnavailable):
+		status, code, message = http.StatusServiceUnavailable, "provider_unavailable", "The provider is temporarily unavailable."
+	case errors.Is(err, service.ErrServiceUnavailable):
+		status, code, message = http.StatusServiceUnavailable, "service_unavailable", "The service is temporarily unavailable."
 	}
 
 	response := errorBody{Error: errorDetail{

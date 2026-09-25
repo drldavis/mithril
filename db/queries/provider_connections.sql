@@ -17,6 +17,13 @@ SET external_account_id = EXCLUDED.external_account_id,
     credentials_nonce = EXCLUDED.credentials_nonce,
     encryption_key_version = EXCLUDED.encryption_key_version,
     credentials_expires_at = EXCLUDED.credentials_expires_at,
+    credential_generation = gen_random_uuid(),
+    meta_ad_account_id = NULL,
+    meta_ad_account_name = NULL,
+    meta_ad_account_currency = NULL,
+    meta_ad_account_timezone = NULL,
+    meta_dataset_id = NULL,
+    meta_dataset_name = NULL,
     updated_at = now();
 
 -- name: FindProviderConnection :one
@@ -25,7 +32,8 @@ SELECT
     credentials_ciphertext,
     credentials_nonce,
     encryption_key_version,
-    credentials_expires_at
+    credentials_expires_at,
+    credential_generation
 FROM provider_connections
 WHERE tenant_id = $1
   AND provider = $2
@@ -38,6 +46,13 @@ SET status = 'disconnected',
     credentials_nonce = NULL,
     encryption_key_version = NULL,
     credentials_expires_at = NULL,
+    credential_generation = gen_random_uuid(),
+    meta_ad_account_id = NULL,
+    meta_ad_account_name = NULL,
+    meta_ad_account_currency = NULL,
+    meta_ad_account_timezone = NULL,
+    meta_dataset_id = NULL,
+    meta_dataset_name = NULL,
     updated_at = now()
 WHERE tenant_id = $1
   AND provider = $2;

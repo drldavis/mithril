@@ -22,6 +22,7 @@ const (
 type Getenv func(string) string
 
 type Serve struct {
+	Meta              Meta
 	ClerkSecretKey    string
 	CredentialKeyring credentials.Keyring
 	DatabaseURL       string
@@ -74,7 +75,12 @@ func LoadServe(getenv Getenv) (Serve, error) {
 		staticDir = defaultStaticDir
 	}
 
+	meta, err := loadMeta(getenv, environment(getenv))
+	if err != nil {
+		return Serve{}, err
+	}
 	return Serve{
+		Meta:              meta,
 		ClerkSecretKey:    clerkSecretKey,
 		CredentialKeyring: credentialKeyring,
 		DatabaseURL:       databaseURL,

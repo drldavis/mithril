@@ -16,6 +16,7 @@ import (
 var ErrProviderConnectionNotFound = errors.New("provider connection not found")
 
 type ProviderCredentialRecord struct {
+	Generation        uuid.UUID
 	ExternalAccountID *string
 	Sealed            credentials.Sealed
 	ExpiresAt         *time.Time
@@ -75,7 +76,8 @@ func (providerStore *ProviderConnectionStore) FindConnected(
 			Nonce:      row.CredentialsNonce,
 			KeyID:      row.EncryptionKeyVersion.String,
 		},
-		ExpiresAt: timestampPointer(row.CredentialsExpiresAt),
+		ExpiresAt:  timestampPointer(row.CredentialsExpiresAt),
+		Generation: row.CredentialGeneration,
 	}, nil
 }
 

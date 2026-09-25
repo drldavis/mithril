@@ -32,6 +32,7 @@ type SaveProviderCredentials struct {
 }
 
 type ProviderCredentialMetadata struct {
+	Generation        uuid.UUID
 	ExternalAccountID *string
 	ExpiresAt         *time.Time
 }
@@ -49,6 +50,10 @@ type ProviderCredentialService struct {
 
 func NewProviderCredentialService(providerStore ProviderCredentialStore, vault *credentials.Vault) *ProviderCredentialService {
 	return &ProviderCredentialService{store: providerStore, vault: vault}
+}
+
+func (credentialService *ProviderCredentialService) WithStore(providerStore ProviderCredentialStore) *ProviderCredentialService {
+	return NewProviderCredentialService(providerStore, credentialService.vault)
 }
 
 func (credentialService *ProviderCredentialService) Save(ctx context.Context, input SaveProviderCredentials) error {
@@ -91,6 +96,7 @@ func (credentialService *ProviderCredentialService) Load(
 	return ProviderCredentialMetadata{
 		ExternalAccountID: record.ExternalAccountID,
 		ExpiresAt:         record.ExpiresAt,
+		Generation:        record.Generation,
 	}, nil
 }
 

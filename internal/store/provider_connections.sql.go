@@ -19,6 +19,13 @@ SET status = 'disconnected',
     credentials_nonce = NULL,
     encryption_key_version = NULL,
     credentials_expires_at = NULL,
+    credential_generation = gen_random_uuid(),
+    meta_ad_account_id = NULL,
+    meta_ad_account_name = NULL,
+    meta_ad_account_currency = NULL,
+    meta_ad_account_timezone = NULL,
+    meta_dataset_id = NULL,
+    meta_dataset_name = NULL,
     updated_at = now()
 WHERE tenant_id = $1
   AND provider = $2
@@ -43,7 +50,8 @@ SELECT
     credentials_ciphertext,
     credentials_nonce,
     encryption_key_version,
-    credentials_expires_at
+    credentials_expires_at,
+    credential_generation
 FROM provider_connections
 WHERE tenant_id = $1
   AND provider = $2
@@ -61,6 +69,7 @@ type FindProviderConnectionRow struct {
 	CredentialsNonce      []byte             `json:"credentials_nonce"`
 	EncryptionKeyVersion  pgtype.Text        `json:"encryption_key_version"`
 	CredentialsExpiresAt  pgtype.Timestamptz `json:"credentials_expires_at"`
+	CredentialGeneration  uuid.UUID          `json:"credential_generation"`
 }
 
 func (q *Queries) FindProviderConnection(ctx context.Context, arg FindProviderConnectionParams) (FindProviderConnectionRow, error) {
@@ -72,6 +81,7 @@ func (q *Queries) FindProviderConnection(ctx context.Context, arg FindProviderCo
 		&i.CredentialsNonce,
 		&i.EncryptionKeyVersion,
 		&i.CredentialsExpiresAt,
+		&i.CredentialGeneration,
 	)
 	return i, err
 }
@@ -95,6 +105,13 @@ SET external_account_id = EXCLUDED.external_account_id,
     credentials_nonce = EXCLUDED.credentials_nonce,
     encryption_key_version = EXCLUDED.encryption_key_version,
     credentials_expires_at = EXCLUDED.credentials_expires_at,
+    credential_generation = gen_random_uuid(),
+    meta_ad_account_id = NULL,
+    meta_ad_account_name = NULL,
+    meta_ad_account_currency = NULL,
+    meta_ad_account_timezone = NULL,
+    meta_dataset_id = NULL,
+    meta_dataset_name = NULL,
     updated_at = now()
 `
 

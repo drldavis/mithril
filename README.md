@@ -72,3 +72,52 @@ The TypeScript IaC requires Node.js 22 or newer, the repository's root npm depen
 Use a production credential-encryption key generated from cryptographically secure random bytes. `CLERK_SECRET_KEY` and both credential-encryption settings are server-only; `VITE_CLERK_PUBLISHABLE_KEY` is browser-safe and is also available to the Docker build. Keep `STATIC_DIR=/app/web/dist` and `MIGRATIONS_DIR=/app/db/migrations` from the image unless the image layout changes.
 
 The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving process runs only `./mithril`; ordinary restarts do not execute migrations.
+
+## Meta connection setup
+
+The backend supports Facebook Login for Business with a business integration
+system user (BISU) token. Set all four server variables together:
+`META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`, and
+`META_REDIRECT_URI`. Leaving all four empty disables live Meta operations with a
+safe 503 response; stored connection state remains readable. Partial or invalid
+configuration prevents startup. Railway preserves these externally managed values;
+the infrastructure definition does not supply secrets or configure the Meta app.
+
+Create a Facebook Login for Business configuration that issues BISU tokens and
+grants `ads_read`, `business_management`, `pages_read_engagement`, and
+`pages_show_list`. Configure the operator and client business portfolios, delegated
+ad account/dataset access, allowed redirect, applicable Business/Tech Provider
+verification and App Review, and privacy/data-deletion URLs. Refer to
+[Meta's business login documentation](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business)
+and [integration template](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business/conversions-api-integration-template/).
+Permission/access tiers must be confirmed in the actual app dashboard before
+production use. The backend pins Graph API and the login dialog to `v25.0`.
+
+The callback must be exactly `/oauth/meta/callback` on the configured HTTPS origin,
+with no query string or fragment. Development also accepts HTTP on loopback
+addresses, for example `http://localhost:8080/oauth/meta/callback`. Use the Go
+backend port for local OAuth: the Vite proxy does not forward this callback.
+Initiation and callback must share the browser's cookie host. The final redirect
+is the fixed `/connections` route on that backend origin.
+
+Run migrations before starting the backend. Migration `000003` stores hashed,
+single-use, browser-bound OAuth attempts and adds selection metadata to existing
+provider connections. Tokens use the foundation's encrypted credential service.
+Successful reconnection clears the prior asset pair and requires selection again;
+failed reconnection preserves the previous usable connection. Selection requires
+an accessible dataset already linked to the selected ad account; no assets are
+created or linked by this integration.
+
+Connection reads report locally known expiry and the last observed authorization
+state. Asset operations inspect the token, detect revocation or missing grants,
+and mark the connection as needing reauthorization. There is no refresh-token
+grant or background renewal process. BISU tokens can have no scheduled expiry but
+are still revocable. The client business can remove authorization in Meta Business
+Settings under Connected apps; reconnect through the website to restore access.
+
+Automated tests use disposable PostgreSQL and a local Meta HTTP server. Before
+production acceptance, use the actual approved app and client portfolio to verify
+OAuth, owned/shared paginated assets, selection, restart persistence, Connected apps
+revocation, and reconnection. Synthetic tests cannot certify Meta app approval.
+Conversions API delivery, Insights, dashboard aggregation, and Square integration
+are outside this feature; do not send Purchase events during this connection test.

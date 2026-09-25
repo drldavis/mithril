@@ -32,6 +32,10 @@ export default defineRailway(() => {
       CREDENTIAL_ENCRYPTION_ACTIVE_KEY_ID: "production-v1",
       CREDENTIAL_ENCRYPTION_KEYS: preserve(),
       DATABASE_URL: database.env.DATABASE_URL,
+      META_APP_ID: preserve(),
+      META_APP_SECRET: preserve(),
+      META_LOGIN_CONFIG_ID: preserve(),
+      META_REDIRECT_URI: preserve(),
       VITE_CLERK_PUBLISHABLE_KEY: preserve(),
     },
   });
