@@ -6,6 +6,8 @@ Build a single-business prototype for Kevin Davis at Pineapple Carpet Cleaning t
 
 The MVP lets Meta perform the attribution. It does not independently connect individual Meta leads to individual Square customers or payments.
 
+The primary user outcome is an approximate answer to how much revenue advertising generates, using Meta-attributed Purchase value, ad spend, and ROAS. Square coverage explains the completeness of the input data. Local refund reconciliation and net-payment accounting are deferred beyond the MVP.
+
 ## Problem
 
 Kevin cannot tell whether his Facebook advertising generates enough paying work to justify increasing ad spend or hiring another technician. He tried to connect the systems with Zapier, but the setup was too complicated.
@@ -49,10 +51,8 @@ Hourly Square poller
        |
        +----> Payments API (`updated_at` window + cursor pagination)
        |
-       +----> Refunds API (`updated_at` window + cursor pagination)
-       |
        v
-Canonical payment/refund upserts + persisted checkpoints
+Minimal payment processing records + persisted checkpoint
        |
        +----> Fetch/recheck customer ----> Unmatched payment
        |
@@ -73,10 +73,10 @@ Meta Insights API ----> Daily account metrics
 ### 1. Connect Square
 
 - Provide a Connect Square button that takes Kevin through Square OAuth to authorize his account.
-- Request only the read permissions required for customers, payments, and refunds.
-- After authorization, poll Square's canonical Payments and Refunds APIs hourly.
-- For each resource, query by `updated_at` from an overlapped prior checkpoint through a fixed upper bound captured at the start of the run, and follow every pagination cursor for that same bounded window.
-- Idempotently upsert results by Square payment or refund ID and persist the successful checkpoint. If a run fails, leave its checkpoint unchanged so the bounded window is safely replayed.
+- Request only the read permissions required for locations, customers, and payments.
+- After authorization, poll Square's canonical Payments API hourly across all locations.
+- Query by `updated_at` from an overlapped prior checkpoint through a fixed upper bound captured at the start of the run, and follow every pagination cursor for that same bounded window.
+- Idempotently upsert processing records by Square payment ID and persist the successful checkpoint after all locations succeed. If a run fails, leave its checkpoint unchanged so the bounded window is safely replayed.
 
 ### 2. Process completed payments
 
@@ -114,15 +114,7 @@ Square can add `customer_id` asynchronously. Recheck a payment without a custome
 
 The action-source mapping must be verified during implementation after reviewing how Kevin accepts Square payments, such as in person, by invoice, or online.
 
-### 4. Process refunds
-
-- Process completed refunds returned by the hourly canonical Refunds poll.
-- Associate each refund with its original Square payment when possible.
-- Subtract completed refunds from the local Square net-payment total.
-- Record gross payments, refunds, and net payments separately for reconciliation.
-- Do not assume that recording a refund locally reverses Meta's previously attributed Purchase event.
-
-### 5. Retrieve Meta reporting metrics
+### 4. Retrieve Meta reporting metrics
 
 - Provide a Connect Meta authorization flow so Kevin grants the access needed for conversion delivery and advertising insights and connects the appropriate ad account and dataset. Finalize the provider permissions and asset setup during integration design.
 - Query Insights at least once daily.
@@ -133,7 +125,7 @@ The action-source mapping must be verified during implementation after reviewing
 - Re-query a rolling recent window because attributed conversions can arrive after the advertising date.
 - Use the ad account's currency consistently throughout the dashboard.
 
-### 6. Dashboard
+### 5. Dashboard
 
 The dashboard must support a selectable date range and answer the five questions in the Goal section with:
 
@@ -189,10 +181,6 @@ The sum of `amount_money` for completed Square payments whose Purchase event was
 
 Choose and document a consistent reporting timezone and Meta reporting-date convention during reporting design. Square date ranges use payment completion time, not submission or acceptance time. Show Meta's attribution settings and reporting-date convention alongside the results so the selected date range is interpretable across both sources.
 
-### Net Square payment value
-
-Gross Square payment value sent minus associated completed refunds recorded by the prototype.
-
 ### Meta event accepted
 
 Meta's Conversions API accepted the event payload. This does not mean Meta matched the customer or attributed the purchase to an advertisement.
@@ -211,6 +199,7 @@ Reporting that shows each individual Meta lead, the campaign or ad that generate
 
 ## Out of scope
 
+- Square refund ingestion, local refund reconciliation, and net-payment accounting.
 - Meta Lead Ads webhooks or lead retrieval.
 - Importing Meta leads into Square.
 - Lead-level or customer-level attribution reporting.
@@ -280,7 +269,7 @@ Business success thresholds and the pilot evaluation date will be decided later.
 - Payment-only reporting does not show future booked work or cancellations.
 - Meta's attribution model and configured attribution window can produce totals that differ from Square's totals.
 - Gross payment value can include taxes and tips in the MVP.
-- Local refund accounting does not necessarily revise Meta's attributed Purchase value.
+- The MVP does not ingest Square refunds or adjust its payment totals or submitted Purchase events for refunds. Reported returns are not a refund-adjusted measure of profit.
 - ROAS alone does not determine whether Kevin should hire; that decision also requires margin, technician cost, capacity, and incremental-demand assumptions.
 
 ## Triggers for expanding the MVP
@@ -293,6 +282,14 @@ Add Meta lead ingestion or website identifier capture only if one or more of the
 - Kevin needs campaign-level booked-job reporting before customers pay.
 - Kevin wants Meta to optimize for qualified leads or booked jobs rather than completed payments alone.
 - The difference between Square totals and Meta-attributed totals cannot be explained well enough to support decisions.
+
+## Deferred enhancement: refund reconciliation
+
+If refund-adjusted accounting becomes useful, poll and record completed refunds, associate each with its original payment, and expose gross payment value, refunded value, and net value separately. Replayed refunds must not be counted twice. Refunds for payments completed before the tracking start remain available for reconciliation but do not reduce pilot totals, since those original payments were excluded.
+
+This enhancement does not imply that recording a refund retracts a Meta Purchase event or revises Meta's attributed revenue. Its reporting-date rules must be designed before implementation. It requires refund polling, a separate refund checkpoint, minimal refund records, and associated tests; none are MVP requirements.
+
+This scope decision supersedes refund-polling expectations in the earlier foundation planning artifacts.
 
 ## Documentation references
 

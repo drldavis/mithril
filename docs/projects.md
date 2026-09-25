@@ -11,7 +11,7 @@ Write each project's detailed spec when that project is ready to start, using wh
 | Project | Outcome | Depends on |
 | --- | --- | --- |
 | 1. Application foundation | Kevin can securely access the website on Railway | None |
-| 2. Square integration | Completed payments, customer identifiers, and refunds are reliably available | 1 |
+| 2. Square integration | Completed payments and customer identifiers are reliably available | 1 |
 | 3. Meta connection and conversion delivery | Kevin authorizes Meta and eligible payments reach CAPI | 1; 2 for payment delivery |
 | 4. Meta reporting | Daily account spend and attributed revenue are available | Meta connection from 3 |
 | 5. Dashboard | Kevin can see ROAS, payment coverage, and payments needing attention | 2, 3, 4 |
@@ -29,13 +29,7 @@ After the application foundation is complete, the following work can proceed in 
 - Build conversion transformation and CAPI delivery against representative Square payment fixtures once the shared payment contract is established. Connect it to the real Square integration when both are ready.
 - Build the dashboard frontend against representative API fixtures once the dashboard contract is established. Connect it to the real backend projections when Projects 2–4 are ready.
 
-Agree on these narrow contracts before dependent implementation begins:
-
-- **Square payment to Meta delivery:** payment identity, completion time, amount, currency, available customer identifiers, and eligibility outcome.
-- **Meta connection to delivery and reporting:** selected ad account and dataset, connection state, timezone, and currency.
-- **Backend to dashboard:** date-range behavior, totals, coverage, unmatched reasons, delivery warnings, reporting freshness, and the distinction between zero and unavailable data.
-
-Each contract should define field types, state and error values, money and date semantics, and representative success, empty, stale, and failure examples. Keep provider-specific storage, polling, retry, and API-client details inside the owning project so they can change without blocking consumers.
+Agree on the shared [frontend API contract](api.md) before dependent frontend and backend implementation begins. It defines provider connection flows, Meta asset selection, dashboard metrics, payment-attention details, state and error values, money and date semantics, and representative success, empty, stale, and failure responses. Keep backend-internal interfaces and provider-specific storage, polling, retry, and API-client details inside their owning projects.
 
 Parallel branches must coordinate migration numbers and keep changes to shared composition files, routing, configuration, the frontend application root, and dependency lockfiles small. Integrate each contract with fixtures before assembling the end-to-end workflow.
 
@@ -61,30 +55,30 @@ Parallel branches must coordinate migration numbers and keep changes to shared c
 
 ## 2. Square integration
 
-**Outcome:** The application reliably records Kevin's completed payments, their available customer identifiers, and completed refunds.
+**Outcome:** The application reliably tracks Kevin's completed payments and retrieves their available customer identifiers for Meta delivery.
 
 **Scope**
 
 - Own Connect Square, OAuth credential maintenance, and reconnection.
-- Poll Square's canonical Payments and Refunds APIs hourly using `updated_at` windows, cursor pagination, and a fixed upper bound captured at the start of each run.
-- Persist polling checkpoints, overlap the previous successful window to tolerate eventual consistency, and idempotently upsert every returned payment and refund.
+- Poll Square's canonical Payments API hourly across all locations using `updated_at` windows, cursor pagination, and a fixed upper bound captured at the start of each run.
+- Persist one shared payment checkpoint, overlap the previous successful window to tolerate eventual consistency, and idempotently upsert minimal payment processing records. Advance the checkpoint only after all locations succeed.
 - Retrieve customer records for payments that have a `customer_id`.
 - Identify payments with usable customer identifiers and payments waiting for linkage or remaining unmatched.
-- Record refunds against their original payments where possible.
 - Recheck delayed customer linkage for a bounded period.
-- Make payment facts, refund records, and eligibility reasons available to conversion delivery and the dashboard.
+- Make payment facts and eligibility reasons available to conversion delivery and the dashboard.
 
 **Acceptance criteria**
 
 - Kevin can authorize his Square account himself and reconnect if needed.
 - A payment that becomes completed is captured by the next successful hourly polling cycle, including when its status changed after creation.
-- Pagination and overlapping `updated_at` windows do not duplicate payment or refund records.
+- Pagination and overlapping `updated_at` windows do not duplicate payment records.
 - Incomplete payments do not become eligible purchases.
 - Missing customer linkage is retried and eventually has an explicit outcome.
-- A completed refund is recorded once without creating another Purchase event.
 - A failed or interrupted poll resumes from its persisted checkpoint; the fixed upper bound and overlap prevent gaps while later runs collect newer updates.
 
-**Decide when starting:** location scope, initial checkpoint, overlap duration, payment completion timestamp source, supported identifier normalization, linkage retry policy, refund accounting boundaries, and the payment data needed by project 3.
+**Decide when starting:** initial checkpoint, overlap duration, payment completion timestamp source, identifier eligibility rules, and the payment data needed by project 3. All locations are in scope; missing customer information is rechecked hourly for seven days; Meta owns its normalization and hashing rules.
+
+Refund ingestion and local net-payment accounting are deferred as described in [the MVP's refund reconciliation enhancement](mvp.md#deferred-enhancement-refund-reconciliation).
 
 ## 3. Meta connection and conversion delivery
 
@@ -195,6 +189,6 @@ Parallel branches must coordinate migration numbers and keep changes to shared c
 - One Purchase event per eligible completed payment, including separate deposit and balance events.
 - Sent means accepted by Meta; acceptance does not establish attribution.
 - Meta performs attribution; reporting is account-level for the MVP.
-- Refunds are recorded locally without assuming they reverse Meta attribution.
+- Refund ingestion, local reconciliation, and net-payment accounting are deferred beyond the MVP.
 - Meta lead ingestion, booking reporting, campaign management, and independent attribution remain out of scope.
 - Business success thresholds are deferred.
