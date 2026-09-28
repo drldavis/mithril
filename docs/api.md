@@ -57,7 +57,7 @@ Response `200`:
     },
     "dataset": {
       "id": "456",
-      "name": "Pineapple Dataset"
+      "name": "Flywheel Purchases"
     },
     "last_reported_at": "2026-10-02T18:30:00Z",
     "reporting_status": "current"
@@ -157,11 +157,11 @@ Query parameters:
 /connections?provider=meta&result=authorized
 ```
 
-The frontend reloads connection state. Meta remains `selection_required` until an ad account and dataset have been selected. A failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
+The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected and Flywheel has created and associated its dedicated dataset in the authorized Meta business. Kevin does not select or create a dataset. A failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
 
 ### `GET /api/v1/connections/meta/assets`
 
-Lists the Meta assets available to the authorized connection.
+Lists the ad accounts available to the authorized Meta connection.
 
 Query parameters: none.
 
@@ -176,28 +176,21 @@ Response `200`:
       "currency": "USD",
       "timezone": "America/Denver"
     }
-  ],
-  "datasets": [
-    {
-      "id": "456",
-      "name": "Pineapple Dataset"
-    }
   ]
 }
 ```
 
-An empty array means authorization succeeded but no selectable asset is available. If Meta must be reauthorized, the endpoint returns `409 connection_not_ready`.
+An empty array means authorization succeeded but no selectable ad account is available. If Meta must be reauthorized, the endpoint returns `409 connection_not_ready`.
 
 ### `PUT /api/v1/connections/meta/selection`
 
-Selects the assets used for conversion delivery and reporting. Repeating the same request has the same result.
+Selects the ad account used for reporting. The backend creates a dedicated "Flywheel Purchases" dataset in the authorized Meta business, associates it with this ad account for conversion delivery, and stores its ID. It does not select or modify Kevin's existing datasets. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry recovers the created dataset instead of creating a duplicate. Meta remains `selection_required` until setup succeeds.
 
 Request body:
 
 ```json
 {
-  "ad_account_id": "act_123",
-  "dataset_id": "456"
+  "ad_account_id": "act_123"
 }
 ```
 
@@ -214,12 +207,12 @@ Response `200`:
   },
   "dataset": {
     "id": "456",
-    "name": "Pineapple Dataset"
+    "name": "Flywheel Purchases"
   }
 }
 ```
 
-Returns `400 invalid_request` when an ID is malformed and `409 asset_unavailable` when the authenticated Meta connection cannot access a selected asset.
+Returns `400 invalid_request` when the ad account ID is malformed, `409 asset_unavailable` when the authenticated Meta connection cannot access the ad account, and `503 provider_unavailable` when Meta is temporarily unavailable during dataset setup. Current Meta permissions and dataset creation and association APIs must be verified during integration design.
 
 ## Dashboard
 

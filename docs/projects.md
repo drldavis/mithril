@@ -24,12 +24,12 @@ Start with the application foundation. Square integration and Meta authorization
 After the application foundation is complete, the following work can proceed in parallel:
 
 - Build the Square integration.
-- Build the Meta connection and asset-selection flow. Within Project 3, treat this as a separate phase from conversion delivery because it does not depend on Square.
+- Build the Meta connection, ad account selection, and Flywheel dataset setup flow. Within Project 3, treat this as a separate phase from conversion delivery because it does not depend on Square.
 - Build Meta reporting after the Meta connection contract is established; it does not depend on conversion delivery.
 - Build conversion transformation and CAPI delivery against representative Square payment fixtures once the shared payment contract is established. Connect it to the real Square integration when both are ready.
 - Build the dashboard frontend against representative API fixtures once the dashboard contract is established. Connect it to the real backend projections when Projects 2–4 are ready.
 
-Agree on the shared [frontend API contract](api.md) before dependent frontend and backend implementation begins. It defines provider connection flows, Meta asset selection, dashboard metrics, payment-attention details, state and error values, money and date semantics, and representative success, empty, stale, and failure responses. Keep backend-internal interfaces and provider-specific storage, polling, retry, and API-client details inside their owning projects.
+Agree on the shared [frontend API contract](api.md) before dependent frontend and backend implementation begins. It defines provider connection flows, Meta ad account selection and dataset setup, dashboard metrics, payment-attention details, state and error values, money and date semantics, and representative success, empty, stale, and failure responses. Keep backend-internal interfaces and provider-specific storage, polling, retry, and API-client details inside their owning projects.
 
 Parallel branches must coordinate migration numbers and keep changes to shared composition files, routing, configuration, the frontend application root, and dependency lockfiles small. Integrate each contract with fixtures before assembling the end-to-end workflow.
 
@@ -86,7 +86,8 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 
 **Scope**
 
-- Own Connect Meta, ad account and dataset selection, credential maintenance, and reconnection.
+- Own Connect Meta, ad account selection, dedicated Flywheel dataset creation and association in Kevin's Meta business, credential maintenance, and reconnection. Never select or modify an existing non-Flywheel dataset.
+- Persist the Flywheel dataset ID and reuse it on retries and reconnection so repeated setup does not create another dataset.
 - Establish the access required for both CAPI delivery and Insights reporting, including any provider setup requirements.
 - Translate eligible Square payments into Purchase events.
 - Normalize and hash identifiers according to the selected integration's requirements.
@@ -95,7 +96,7 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 
 **Acceptance criteria**
 
-- Kevin can authorize access himself and connect the intended ad account and dataset.
+- Kevin can authorize access himself and select the intended ad account when needed. Flywheel creates and connects its dedicated dataset without asking him to create or select one.
 - A controlled payment appears in Meta's test events with the expected value, currency, identifiers, and timestamp.
 - A $100 deposit and $200 balance produce separate events totaling $300.
 - Reprocessing the same payment does not create a second logical conversion; retries retain its event ID.
@@ -103,7 +104,7 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 - Temporary delivery failures can recover, and unresolved failures retain an actionable reason.
 - No Purchase event is sent for a payment without a usable customer identifier.
 
-**Decide when starting:** current Meta permissions and access requirements, dataset setup, action-source mapping for Kevin's payment methods, delivery retry limits and event-age handling, and the shared payment/delivery contract with project 2.
+**Decide when starting:** current Meta permissions and access requirements, supported dataset creation and ad account association APIs, recovery from partial setup without duplicate datasets, action-source mapping for Kevin's payment methods, delivery retry limits and event-age handling, and the shared payment/delivery contract with project 2.
 
 ## 4. Meta reporting
 
@@ -159,7 +160,7 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 **Scope**
 
 - Complete the activation check described in the MVP using a controlled payment and Meta test events.
-- Verify the selected Square location, Meta account and dataset, currency, action source, and reporting settings together.
+- Verify the selected Square location, Meta ad account and Flywheel dataset, currency, action source, and reporting settings together.
 - Confirm the customer disclosure and consent requirement already documented in the MVP.
 - Enable live delivery from a defined tracking start time.
 - Verify the full experience with Kevin and observe coverage, unmatched payments, and reporting as data arrives.
@@ -186,6 +187,7 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 
 - One business, one website hosted on Railway.
 - Kevin authorizes Square and Meta himself.
+- Flywheel creates one dedicated dataset in Kevin's Meta business after Meta authorization and ad account selection, then reuses it on reconnection. Kevin does not create or select a dataset.
 - One Purchase event per eligible completed payment, including separate deposit and balance events.
 - Sent means accepted by Meta; acceptance does not establish attribution.
 - Meta performs attribution; reporting is account-level for the MVP.

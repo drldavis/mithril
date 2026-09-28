@@ -116,7 +116,7 @@ The action-source mapping must be verified during implementation after reviewing
 
 ### 4. Retrieve Meta reporting metrics
 
-- Provide a Connect Meta authorization flow so Kevin grants the access needed for conversion delivery and advertising insights and connects the appropriate ad account and dataset. Finalize the provider permissions and asset setup during integration design.
+- Provide a Connect Meta authorization flow so Kevin grants the access needed for conversion delivery, dataset setup, and advertising insights. After authorization and ad account selection, create a dedicated "Flywheel Purchases" dataset in Kevin's Meta business and associate it with the selected ad account. Do not use or modify his existing datasets. Save the new dataset ID and reuse it on reconnection and retries; do not create a new dataset each time Kevin signs in. Finalize the provider permissions and current dataset creation and association APIs during integration design.
 - Query Insights at least once daily.
 - Retrieve account-level metrics for the selected date range, including:
   - spend;
