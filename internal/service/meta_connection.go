@@ -135,7 +135,7 @@ func (s *MetaConnectionService) Assets(ctx context.Context, tenant uuid.UUID) (m
 	return assets, nil
 }
 
-func (s *MetaConnectionService) Select(ctx context.Context, tenant uuid.UUID, accountID, datasetID string) (MetaSelection, error) {
+func (s *MetaConnectionService) Select(ctx context.Context, tenant uuid.UUID, accountID string) (MetaSelection, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	credential, metadata, err := s.loadUsableCredentials(ctx, tenant)
@@ -152,30 +152,106 @@ func (s *MetaConnectionService) Select(ctx context.Context, tenant uuid.UUID, ac
 			selection.AdAccount = account
 		}
 	}
-	for _, dataset := range assets.Datasets {
-		if dataset.ID == datasetID {
-			selection.Dataset = dataset
-		}
-	}
-	if selection.AdAccount.ID == "" || selection.Dataset.ID == "" {
+	if selection.AdAccount.ID == "" {
 		return MetaSelection{}, ErrAssetUnavailable
 	}
-	linked, err := s.client.DatasetLinked(ctx, credential.AccessToken, accountID, datasetID)
+	setup, err := s.connections.GetSetup(ctx, tenant, metadata.Generation, s.now)
 	if err != nil {
-		return MetaSelection{}, s.providerError(ctx, tenant, metadata.Generation, err, false)
+		return MetaSelection{}, connectionStoreError(err)
 	}
-	if !linked {
-		return MetaSelection{}, ErrAssetUnavailable
+	previouslyConnected := setup.DatasetID != ""
+	if previouslyConnected && setup.AdAccountID == accountID {
+		selection.Dataset = meta.Dataset{ID: setup.DatasetID, Name: meta.FlywheelDatasetName}
+		return selection, nil
+	}
+	selection.Dataset, err = s.resolveDataset(ctx, tenant, metadata, credential.AccessToken, selection.AdAccount, setup)
+	if err != nil {
+		return MetaSelection{}, err
+	}
+	if err = s.ensureDatasetAssociation(ctx, credential.AccessToken, accountID, selection.Dataset.ID); err != nil {
+		return MetaSelection{}, s.providerError(ctx, tenant, metadata.Generation, err, false)
 	}
 	err = s.connections.SaveSelection(ctx, tenant, metadata.Generation, store.MetaSelection{
 		AdAccountID: selection.AdAccount.ID, AdAccountName: selection.AdAccount.Name,
 		Currency: selection.AdAccount.Currency, Timezone: selection.AdAccount.Timezone,
 		DatasetID: selection.Dataset.ID, DatasetName: selection.Dataset.Name,
-	}, s.now)
+	}, !previouslyConnected, s.now)
 	if err != nil {
 		return MetaSelection{}, connectionStoreError(err)
 	}
 	return selection, nil
+}
+
+func (s *MetaConnectionService) resolveDataset(ctx context.Context, tenant uuid.UUID, metadata ProviderCredentialMetadata, token string, account meta.AdAccount, setup store.MetaSetup) (meta.Dataset, error) {
+	if setup.DatasetID != "" {
+		return meta.Dataset{ID: setup.DatasetID, Name: meta.FlywheelDatasetName}, nil
+	}
+	business := *metadata.ExternalAccountID
+	if setup.BaselineIDs == nil {
+		rows, err := s.client.BusinessDatasets(ctx, token, business)
+		if err != nil {
+			return meta.Dataset{}, s.providerError(ctx, tenant, metadata.Generation, err, false)
+		}
+		baseline := make([]string, 0, len(rows))
+		for _, row := range rows {
+			baseline = append(baseline, row.ID)
+		}
+		started, err := s.connections.BeginSetup(ctx, tenant, metadata.Generation, store.MetaSelection{
+			AdAccountID: account.ID, AdAccountName: account.Name, Currency: account.Currency, Timezone: account.Timezone,
+		}, baseline, s.now)
+		if err != nil {
+			return meta.Dataset{}, connectionStoreError(err)
+		}
+		setup, err = s.connections.GetSetup(ctx, tenant, metadata.Generation, s.now)
+		if err != nil {
+			return meta.Dataset{}, connectionStoreError(err)
+		}
+		// A started attempt may have reached Meta even if its response was lost. Never issue a second create for it.
+		if started {
+			if err = s.client.CreateDataset(ctx, token, business, account.ID); err != nil {
+				return meta.Dataset{}, s.providerError(ctx, tenant, metadata.Generation, err, false)
+			}
+		}
+	}
+	rows, err := s.client.BusinessDatasets(ctx, token, business)
+	if err != nil {
+		return meta.Dataset{}, s.providerError(ctx, tenant, metadata.Generation, err, false)
+	}
+	known := make(map[string]bool, len(setup.BaselineIDs))
+	for _, id := range setup.BaselineIDs {
+		known[id] = true
+	}
+	var created meta.Dataset
+	for _, row := range rows {
+		if row.Name == meta.FlywheelDatasetName && !known[row.ID] {
+			if created.ID != "" {
+				return meta.Dataset{}, ErrProviderUnavailable
+			}
+			created = row
+		}
+	}
+	if created.ID == "" {
+		return meta.Dataset{}, ErrProviderUnavailable
+	}
+	return created, nil
+}
+
+func (s *MetaConnectionService) ensureDatasetAssociation(ctx context.Context, token, accountID, datasetID string) error {
+	linked, err := s.client.DatasetLinked(ctx, token, accountID, datasetID)
+	if err != nil || linked {
+		return err
+	}
+	if err = s.client.AssociateDataset(ctx, token, datasetID, accountID); err != nil {
+		return err
+	}
+	linked, err = s.client.DatasetLinked(ctx, token, accountID, datasetID)
+	if err != nil {
+		return err
+	}
+	if !linked {
+		return meta.ErrUnavailable
+	}
+	return nil
 }
 
 func (s *MetaConnectionService) loadUsableCredentials(ctx context.Context, tenant uuid.UUID) (metaCredential, ProviderCredentialMetadata, error) {

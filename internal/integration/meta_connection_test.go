@@ -75,19 +75,19 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(assets.AdAccounts) != 2 || assets.AdAccounts[0].ID != "act_123" || assets.AdAccounts[0].Timezone != "America/Denver" ||
-		len(assets.Datasets) != 2 || assets.Datasets[0].ID != "456" {
+		len(assets.Datasets) != 0 {
 		t.Fatalf("assets: %+v", assets)
 	}
 	for range 2 {
 		response := h.request("PUT", metaBase+"/selection", metaSelectionBody)
 		requireMetaStatus(t, response, 200)
-		requireMetaJSON(t, response.Body.String(), `{"status":"connected","ad_account":{"id":"act_123","name":"Pineapple Ads","currency":"USD","timezone":"America/Denver"},"dataset":{"id":"456","name":"Pineapple Dataset"}}`)
+		requireMetaJSON(t, response.Body.String(), `{"status":"connected","ad_account":{"id":"act_123","name":"Pineapple Ads","currency":"USD","timezone":"America/Denver"},"dataset":{"id":"888","name":"Flywheel Purchases"}}`)
 	}
 	selected := h.state()
-	if selected.Meta.Status != "connected" || selected.Meta.AdAccount.Name != "Pineapple Ads" || selected.Meta.Dataset.ID != "456" {
+	if selected.Meta.Status != "connected" || selected.Meta.AdAccount.Name != "Pineapple Ads" || selected.Meta.Dataset.ID != "888" {
 		t.Fatalf("selection: %+v", selected.Meta)
 	}
-	for _, body := range []string{`{"ad_account_id":"act_999","dataset_id":"456"}`, `{"ad_account_id":"act_123","dataset_id":"9999"}`, `{"ad_account_id":"act_123","dataset_id":"457"}`} {
+	for _, body := range []string{`{"ad_account_id":"act_999"}`} {
 		requireMetaError(t, h.request("PUT", metaBase+"/selection", body), 409, "asset_unavailable")
 	}
 	if got := h.state(); *got.Meta.AdAccount != *selected.Meta.AdAccount || *got.Meta.Dataset != *selected.Meta.Dataset {
@@ -99,7 +99,7 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 		t.Fatalf("cross-tenant state: %s", other.Body)
 	}
 	requireMetaError(t, h.requestWithToken("GET", metaBase+"/assets", "", h.otherToken), 409, "connection_not_ready")
-	requireMetaStatus(t, h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124","dataset_id":"457"}`), 200)
+	requireMetaStatus(t, h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124"}`), 200)
 	h.rebuild(true)
 	if h.state().Meta.AdAccount.ID != "act_124" {
 		t.Fatal("changed selection not durable")
@@ -113,7 +113,7 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 		t.Fatal("failed reconnect changed pair")
 	}
 	h.connect("replacement")
-	if got := h.state(); got.Meta.Status != "selection_required" || got.Meta.AdAccount != nil || got.Meta.Dataset != nil {
+	if got := h.state(); got.Meta.Status != "connected" || got.Meta.AdAccount == nil || got.Meta.Dataset == nil {
 		t.Fatalf("reconnect state: %+v", got.Meta)
 	}
 	for _, secret := range []string{"synthetic-meta-secret", "synthetic-token-first", "synthetic-token-replacement", attempt.state, attempt.cookie.Value} {
@@ -139,8 +139,8 @@ func TestMetaCallbackFailuresAndInputValidation(t *testing.T) {
 	for _, body := range []string{"", "null", "[]", `{"tenant_id":"injected"}`, "{} {}", "{", strings.Repeat(" ", 4100) + "{}"} {
 		requireMetaError(t, h.request("POST", metaBase+"/authorize", body), 400, "invalid_request")
 	}
-	for _, body := range []string{"null", "{}", `{"ad_account_id":null,"dataset_id":"456"}`, `{"ad_account_id":123,"dataset_id":"456"}`,
-		`{"ad_account_id":"123","dataset_id":"456"}`, `{"ad_account_id":"act_123","dataset_id":"x"}`, metaSelectionBody + "{}", `{"ad_account_id":"act_123","dataset_id":"456","tenant_id":"x"}`} {
+	for _, body := range []string{"null", "{}", `{"ad_account_id":null}`, `{"ad_account_id":123}`,
+		`{"ad_account_id":"123"}`, `{"ad_account_id":"act_123","dataset_id":"x"}`, metaSelectionBody + "{}", `{"ad_account_id":"act_123","tenant_id":"x"}`} {
 		requireMetaError(t, h.request("PUT", metaBase+"/selection", body), 400, "invalid_request")
 	}
 	for _, scenario := range []string{"missing cookie", "wrong cookie", "wrong state", "missing code", "denied", "duplicate state", "duplicate code", "code and error", "expired"} {
@@ -274,7 +274,7 @@ func TestMetaTokenValidationAndMaintenance(t *testing.T) {
 			t.Fatal("expiry discarded snapshot")
 		}
 		h.connect("restored")
-		if h.state().Meta.Status != "selection_required" {
+		if h.state().Meta.Status != "connected" {
 			t.Fatal("reconnection did not recover")
 		}
 	})
@@ -344,7 +344,11 @@ func TestMetaTokenValidationAndMaintenance(t *testing.T) {
 			if scenario == "asset denied" || scenario == "asset permission range" {
 				expectedStatus, expectedCode = 409, "asset_unavailable"
 			}
-			requireMetaError(t, h.request("PUT", metaBase+"/selection", metaSelectionBody), expectedStatus, expectedCode)
+			selectionBody := metaSelectionBody
+			if scenario == "asset denied" || scenario == "asset permission range" {
+				selectionBody = `{"ad_account_id":"act_124"}`
+			}
+			requireMetaError(t, h.request("PUT", metaBase+"/selection", selectionBody), expectedStatus, expectedCode)
 			before := h.boundary.count()
 			got := h.state()
 			if got.Meta.Status != state || got.Meta.Dataset == nil || h.boundary.count() != before {
@@ -416,7 +420,7 @@ func TestMetaInventoryPaginationAndNetworkFailures(t *testing.T) {
 				requireMetaStatus(t, response, 200)
 				var assets assetsResponse
 				_ = json.Unmarshal(response.Body.Bytes(), &assets)
-				if scenario == "empty" && (assets.AdAccounts == nil || assets.Datasets == nil || len(assets.AdAccounts) != 0 || len(assets.Datasets) != 0) {
+				if scenario == "empty" && (assets.AdAccounts == nil || len(assets.AdAccounts) != 0) {
 					t.Fatalf("empty inventory: %s", response.Body)
 				}
 				if scenario == "empty next page" && len(assets.AdAccounts) != 2 {
@@ -447,10 +451,10 @@ func TestMetaUnavailableConfigurationAndPersistenceFailures(t *testing.T) {
 	attempt := h.authorize()
 	restore := failMetaDatabaseWrites(t, h.pool)
 	requireMetaRedirect(t, h.callback(attempt, "write-failure"), false)
-	requireMetaError(t, h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124","dataset_id":"457"}`), 503, "service_unavailable")
+	requireMetaError(t, h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124"}`), 503, "service_unavailable")
 	restore()
 	h.rebuild(true)
-	if state := h.state(); state.Meta.Status != "connected" || state.Meta.Dataset.ID != "456" {
+	if state := h.state(); state.Meta.Status != "connected" || state.Meta.Dataset.ID != "888" {
 		t.Fatalf("write failure lost prior state: %+v", state.Meta)
 	}
 	requireMetaRedirect(t, h.callback(attempt, "retry"), false)

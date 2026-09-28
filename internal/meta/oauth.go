@@ -77,7 +77,7 @@ func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, er
 	for _, scope := range data.Scopes {
 		scopes[scope] = true
 	}
-	for _, scope := range []string{"ads_read", "business_management", "pages_read_engagement", "pages_show_list"} {
+	for _, scope := range []string{"ads_read", "ads_management", "business_management", "pages_read_engagement", "pages_show_list"} {
 		if !scopes[scope] {
 			return Inspection{}, ErrAuthorization
 		}

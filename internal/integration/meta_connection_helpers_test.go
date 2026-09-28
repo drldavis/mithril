@@ -32,7 +32,7 @@ import (
 )
 
 const metaBase = "/api/v1/connections/meta"
-const metaSelectionBody = `{"ad_account_id":"act_123","dataset_id":"456"}`
+const metaSelectionBody = `{"ad_account_id":"act_123"}`
 
 type metaClock struct{ unix atomic.Int64 }
 
@@ -51,11 +51,14 @@ func (l *metaLog) Write(p []byte) (int, error) {
 func (l *metaLog) text() string { l.mu.Lock(); defer l.mu.Unlock(); return l.buffer.String() }
 
 type metaBoundary struct {
-	t        *testing.T
-	server   *httptest.Server
-	mu       sync.Mutex
-	override func(http.ResponseWriter, *http.Request) bool
-	calls    []string
+	t              *testing.T
+	server         *httptest.Server
+	mu             sync.Mutex
+	override       func(http.ResponseWriter, *http.Request) bool
+	calls          []string
+	datasetCreated bool
+	creates        int
+	associated     map[string]bool
 }
 
 func (b *metaBoundary) set(override func(http.ResponseWriter, *http.Request) bool) {
@@ -63,21 +66,27 @@ func (b *metaBoundary) set(override func(http.ResponseWriter, *http.Request) boo
 	defer b.mu.Unlock()
 	b.override = override
 }
-func (b *metaBoundary) count() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.calls) }
+func (b *metaBoundary) count() int       { b.mu.Lock(); defer b.mu.Unlock(); return len(b.calls) }
+func (b *metaBoundary) createCount() int { b.mu.Lock(); defer b.mu.Unlock(); return b.creates }
 
 func (b *metaBoundary) serve(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 	b.calls = append(b.calls, r.URL.Path)
 	override := b.override
 	b.mu.Unlock()
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		b.t.Errorf("unexpected Meta method %s", r.Method)
 	}
 	if r.URL.Path != "/v25.0/oauth/access_token" {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		proof := hmac.New(sha256.New, []byte("synthetic-meta-secret"))
 		_, _ = proof.Write([]byte(token))
-		if token == "" || r.URL.Query().Get("appsecret_proof") != hex.EncodeToString(proof.Sum(nil)) {
+		providedProof := r.URL.Query().Get("appsecret_proof")
+		if r.Method == http.MethodPost {
+			_ = r.ParseForm()
+			providedProof = r.Form.Get("appsecret_proof")
+		}
+		if token == "" || providedProof != hex.EncodeToString(proof.Sum(nil)) {
 			b.t.Error("Meta request missing bearer or valid appsecret_proof")
 		}
 		if r.URL.Query().Get("access_token") != "" {
@@ -110,10 +119,48 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "act_123", "name": "Pineapple Ads", "currency": "USD", "timezone_name": "America/Denver"}, map[string]any{"id": "act_124", "name": "Other Ads", "currency": "CAD", "timezone_name": "America/Toronto"}}})
 	case "/v25.0/999/client_ad_accounts":
 		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "act_123", "name": "Pineapple Ads", "currency": "USD", "timezone_name": "America/Denver"}}})
-	case "/v25.0/999/owned_pixels", "/v25.0/act_123/adspixels":
-		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "456", "name": "Pineapple Dataset"}, map[string]any{"id": "9999", "name": "Unavailable", "is_unavailable": true}}})
-	case "/v25.0/999/client_pixels", "/v25.0/act_124/adspixels":
-		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "457", "name": "Other Dataset"}}})
+	case "/v25.0/999/ads_dataset":
+		if r.Method == http.MethodPost {
+			if r.Form.Get("name") != "Flywheel Purchases" || r.Form.Get("ad_account_id") == "" {
+				b.t.Error("incorrect dataset creation")
+			}
+			b.mu.Lock()
+			b.datasetCreated = true
+			b.creates++
+			if b.associated == nil {
+				b.associated = map[string]bool{}
+			}
+			b.associated[r.Form.Get("ad_account_id")] = true
+			b.mu.Unlock()
+			writeMetaJSON(w, map[string]any{"id": "888"})
+			return
+		}
+		b.mu.Lock()
+		created := b.datasetCreated
+		b.mu.Unlock()
+		rows := []any{map[string]any{"id": "456", "name": "Pineapple Dataset"}}
+		if created {
+			rows = append(rows, map[string]any{"id": "888", "name": "Flywheel Purchases"})
+		}
+		writeMetaJSON(w, map[string]any{"data": rows})
+	case "/v25.0/act_123/adspixels", "/v25.0/act_124/adspixels":
+		account := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v25.0/"), "/adspixels")
+		b.mu.Lock()
+		linked := b.datasetCreated && b.associated[account]
+		b.mu.Unlock()
+		rows := []any{map[string]any{"id": "456", "name": "Pineapple Dataset"}}
+		if linked {
+			rows = append(rows, map[string]any{"id": "888", "name": "Flywheel Purchases"})
+		}
+		writeMetaJSON(w, map[string]any{"data": rows})
+	case "/v25.0/888/shared_accounts":
+		b.mu.Lock()
+		if b.associated == nil {
+			b.associated = map[string]bool{}
+		}
+		b.associated[r.Form.Get("account_id")] = true
+		b.mu.Unlock()
+		writeMetaJSON(w, map[string]any{"success": true})
 	default:
 		b.t.Errorf("unexpected Meta path %s", r.URL.Path)
 		http.Error(w, "unexpected request", 500)
@@ -122,7 +169,7 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 
 func validMetaInspection() map[string]any {
 	return map[string]any{"app_id": "1234", "is_valid": true, "user_id": "789", "expires_at": 0,
-		"scopes": []string{"ads_read", "business_management", "pages_read_engagement", "pages_show_list"}}
+		"scopes": []string{"ads_read", "ads_management", "business_management", "pages_read_engagement", "pages_show_list"}}
 }
 func writeMetaJSON(w http.ResponseWriter, value any) { _ = json.NewEncoder(w).Encode(value) }
 

@@ -20,16 +20,37 @@ FOR UPDATE;
 -- name: ListConnectionMetadata :many
 SELECT provider, status, credentials_expires_at, credential_generation,
     meta_ad_account_id, meta_ad_account_name, meta_ad_account_currency,
-    meta_ad_account_timezone, meta_dataset_id, meta_dataset_name
+    meta_ad_account_timezone, meta_dataset_id, meta_dataset_name, meta_setup_baseline_ids
 FROM provider_connections WHERE tenant_id = $1 ORDER BY provider;
 
--- name: SelectMetaAssets :execrows
+-- name: BeginMetaDatasetSetup :execrows
 UPDATE provider_connections SET meta_ad_account_id = $3, meta_ad_account_name = $4,
     meta_ad_account_currency = $5, meta_ad_account_timezone = $6,
-    meta_dataset_id = $7, meta_dataset_name = $8, updated_at = now()
+    meta_setup_baseline_ids = $7, updated_at = now()
 WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
     AND status = 'connected'
+    AND meta_dataset_id IS NULL AND meta_setup_baseline_ids IS NULL
     AND (credentials_expires_at IS NULL OR credentials_expires_at > sqlc.arg(at_time));
+
+-- name: CompleteMetaDatasetSetup :execrows
+UPDATE provider_connections SET meta_ad_account_id = $3, meta_ad_account_name = $4,
+    meta_ad_account_currency = $5, meta_ad_account_timezone = $6,
+    meta_dataset_id = $7, meta_dataset_name = 'Flywheel Purchases', updated_at = now()
+WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
+    AND status = 'connected' AND meta_setup_baseline_ids IS NOT NULL
+    AND (credentials_expires_at IS NULL OR credentials_expires_at > sqlc.arg(at_time));
+
+-- name: ChangeMetaAdAccount :execrows
+UPDATE provider_connections SET meta_ad_account_id = $3, meta_ad_account_name = $4,
+    meta_ad_account_currency = $5, meta_ad_account_timezone = $6, updated_at = now()
+WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
+    AND status = 'connected' AND meta_dataset_id IS NOT NULL
+    AND (credentials_expires_at IS NULL OR credentials_expires_at > sqlc.arg(at_time));
+
+-- name: GetMetaSetup :one
+SELECT meta_ad_account_id, meta_dataset_id, meta_setup_baseline_ids
+FROM provider_connections WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
+    AND status = 'connected' AND (credentials_expires_at IS NULL OR credentials_expires_at > sqlc.arg(at_time));
 
 -- name: InvalidateMetaConnection :execrows
 UPDATE provider_connections SET status = 'needs_reauthorization', updated_at = now()

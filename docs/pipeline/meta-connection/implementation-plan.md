@@ -1,5 +1,24 @@
 # Implement Meta connection and asset selection
 
+> This is the original approved implementation plan. The later Project 3 contract in
+> `docs/mvp.md`, `docs/projects.md`, and `docs/api.md` supersedes its dataset-selection
+> and reconnection details: Flywheel creates and reuses its own dataset, and Kevin
+> selects only an ad account. The implementation follows the updated contract.
+
+Meta's current [Business SDK schema](https://github.com/facebook/facebook-business-sdk-codegen/blob/main/api_specs/specs/Business.json)
+lists `POST /{business}/ads_dataset` with required `name` and optional
+`ad_account_id`, plus `GET /{business}/ads_dataset`. Its
+[AdsPixel SDK](https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/adspixel.py)
+lists the `shared_accounts` edge for ad account association; whether that edge
+accepts every newly created AdsDataset ID needs live verification. The
+[Marketing API SDK](https://github.com/facebook/facebook-php-business-sdk)
+calls for `ads_management` to manage advertising assets; the existing login
+configuration also requires `business_management` for business inventory.
+These provider-owned sources support the updated creation path. A live Meta
+business authorization and dataset creation have not yet been run, so actual
+permission grants and dataset behavior must still be checked in Kevin's Meta
+business. The retired offline event set API is not used.
+
 ## Goal and scope
 
 Implement the connection portion of Project 3: Kevin authorizes Meta through the

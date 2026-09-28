@@ -28,6 +28,12 @@ type ConnectionMetadata struct {
 	Selection *MetaSelection
 }
 
+type MetaSetup struct {
+	AdAccountID string
+	DatasetID   string
+	BaselineIDs []string
+}
+
 type MetaConnectionStore struct {
 	pool    *pgxpool.Pool
 	queries *Queries
@@ -86,7 +92,7 @@ func (s *MetaConnectionStore) ListMetadata(ctx context.Context, tenant uuid.UUID
 	result := make([]ConnectionMetadata, 0, len(rows))
 	for _, row := range rows {
 		item := ConnectionMetadata{Provider: row.Provider, Status: row.Status, ExpiresAt: timestampPointer(row.CredentialsExpiresAt)}
-		if row.MetaAdAccountID.Valid {
+		if row.MetaAdAccountID.Valid && row.MetaDatasetID.Valid {
 			item.Selection = &MetaSelection{AdAccountID: row.MetaAdAccountID.String, AdAccountName: row.MetaAdAccountName.String,
 				Currency: row.MetaAdAccountCurrency.String, Timezone: row.MetaAdAccountTimezone.String,
 				DatasetID: row.MetaDatasetID.String, DatasetName: row.MetaDatasetName.String}
@@ -96,7 +102,27 @@ func (s *MetaConnectionStore) ListMetadata(ctx context.Context, tenant uuid.UUID
 	return result, nil
 }
 
-func (s *MetaConnectionStore) SaveSelection(ctx context.Context, tenant, generation uuid.UUID, selection MetaSelection, now func() time.Time) error {
+func (s *MetaConnectionStore) GetSetup(ctx context.Context, tenant, generation uuid.UUID, now func() time.Time) (MetaSetup, error) {
+	checkedAt := now()
+	row, err := s.queries.GetMetaSetup(ctx, GetMetaSetupParams{TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&checkedAt)})
+	if err != nil {
+		return MetaSetup{}, staleIfMissing(err)
+	}
+	return MetaSetup{AdAccountID: row.MetaAdAccountID.String, DatasetID: row.MetaDatasetID.String, BaselineIDs: row.MetaSetupBaselineIds}, nil
+}
+
+func (s *MetaConnectionStore) BeginSetup(ctx context.Context, tenant, generation uuid.UUID, selection MetaSelection, baseline []string, now func() time.Time) (bool, error) {
+	checkedAt := now()
+	count, err := s.queries.BeginMetaDatasetSetup(ctx, BeginMetaDatasetSetupParams{
+		TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&checkedAt),
+		MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
+		MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
+		MetaSetupBaselineIds: baseline,
+	})
+	return count == 1, err
+}
+
+func (s *MetaConnectionStore) SaveSelection(ctx context.Context, tenant, generation uuid.UUID, selection MetaSelection, finishDatasetSetup bool, now func() time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -104,12 +130,21 @@ func (s *MetaConnectionStore) SaveSelection(ctx context.Context, tenant, generat
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	queries := s.queries.WithTx(tx)
 	startedAt := now()
-	count, err := queries.SelectMetaAssets(ctx, SelectMetaAssetsParams{
-		TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&startedAt),
-		MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
-		MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
-		MetaDatasetID: nullableText(&selection.DatasetID), MetaDatasetName: nullableText(&selection.DatasetName),
-	})
+	var count int64
+	if finishDatasetSetup {
+		count, err = queries.CompleteMetaDatasetSetup(ctx, CompleteMetaDatasetSetupParams{
+			TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&startedAt),
+			MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
+			MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
+			MetaDatasetID: nullableText(&selection.DatasetID),
+		})
+	} else {
+		count, err = queries.ChangeMetaAdAccount(ctx, ChangeMetaAdAccountParams{
+			TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&startedAt),
+			MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
+			MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
+		})
+	}
 	if err := changedRow(count, err); err != nil {
 		return err
 	}

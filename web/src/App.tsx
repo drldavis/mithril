@@ -11,5 +11,12 @@ interface AppProps {
 
 export function App({ fetcher, session, signIn }: AppProps) {
   const meApi = useMemo(() => makeMeApi(fetcher), [fetcher]);
-  return <AuthenticationGate meApi={meApi} session={session} signIn={signIn} />;
+  return (
+    <AuthenticationGate
+      meApi={meApi}
+      fetcher={fetcher}
+      session={session}
+      signIn={signIn}
+    />
+  );
 }

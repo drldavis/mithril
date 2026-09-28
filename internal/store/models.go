@@ -37,6 +37,7 @@ type ProviderConnection struct {
 	MetaAdAccountTimezone pgtype.Text        `json:"meta_ad_account_timezone"`
 	MetaDatasetID         pgtype.Text        `json:"meta_dataset_id"`
 	MetaDatasetName       pgtype.Text        `json:"meta_dataset_name"`
+	MetaSetupBaselineIds  []string           `json:"meta_setup_baseline_ids"`
 }
 
 type Tenant struct {

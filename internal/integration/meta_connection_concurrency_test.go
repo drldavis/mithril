@@ -222,7 +222,7 @@ func TestMetaDatabaseWaitCannotCommitExpiredOperation(t *testing.T) {
 			result := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
 				if scenario == "selection expiry" {
-					result <- h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124","dataset_id":"457"}`)
+					result <- h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124"}`)
 				} else {
 					result <- h.callback(attempt, "expired-replacement")
 				}
@@ -274,7 +274,7 @@ func TestMetaAssetReadCannotSucceedAfterDatabaseWaitPastExpiry(t *testing.T) {
 			writeMetaJSON(w, map[string]any{"data": data})
 			return true
 		}
-		if r.URL.Path == "/v25.0/999/client_pixels" {
+		if r.URL.Path == "/v25.0/999/client_ad_accounts" {
 			close(entered)
 			<-releaseNetwork
 		}

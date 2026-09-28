@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { ApiFailure } from "../api/ApiError";
-import type { MeApi } from "../api/MeApi";
+import type { Fetch, MeApi } from "../api/MeApi";
 import type { MeResponse } from "../api/schemas";
 import { ProtectedShell } from "../components/ProtectedShell";
 import type { ClerkSession } from "./ClerkSession";
@@ -24,12 +24,14 @@ type GateState =
 
 interface AuthenticationGateProps {
   readonly meApi: MeApi;
+  readonly fetcher?: Fetch;
   readonly session: ClerkSession;
   readonly signIn: ReactNode;
 }
 
 export function AuthenticationGate({
   meApi,
+  fetcher,
   session,
   signIn,
 }: AuthenticationGateProps) {
@@ -62,13 +64,19 @@ export function AuthenticationGate({
     <SignedInGate
       key={session.identityKey ?? "signed-in"}
       meApi={meApi}
+      fetcher={fetcher}
       session={session}
       signIn={signIn}
     />
   );
 }
 
-function SignedInGate({ meApi, session, signIn }: AuthenticationGateProps) {
+function SignedInGate({
+  meApi,
+  fetcher,
+  session,
+  signIn,
+}: AuthenticationGateProps) {
   const [gateState, setGateState] = useState<GateState>({ state: "loading" });
   const operationGeneration = useRef(0);
   const invalidateOperations = useCallback(() => {
@@ -135,6 +143,8 @@ function SignedInGate({ meApi, session, signIn }: AuthenticationGateProps) {
       return (
         <ProtectedShell
           tenantName={gateState.context.tenant.name}
+          fetcher={fetcher}
+          session={session}
           onSignOut={signOut}
         />
       );

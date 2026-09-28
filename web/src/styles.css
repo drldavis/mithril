@@ -59,3 +59,23 @@ button {
 button:hover {
   background: #285347;
 }
+
+.connection-panel {
+  margin: 2rem 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.connection-panel h2,
+.connection-panel p {
+  margin: 0;
+}
+
+.connection-panel select {
+  padding: 0.65rem;
+  font: inherit;
+}
+
+.connection-panel button {
+  justify-self: start;
+}

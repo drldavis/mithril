@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -46,6 +47,14 @@ func (c *Client) AuthorizationURL(state string) string {
 }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values, token string, appAuthenticated bool, destination any) error {
+	return c.request(ctx, http.MethodGet, path, query, token, appAuthenticated, destination)
+}
+
+func (c *Client) post(ctx context.Context, path string, form url.Values, token string, destination any) error {
+	return c.request(ctx, http.MethodPost, path, form, token, false, destination)
+}
+
+func (c *Client) request(ctx context.Context, method, path string, query url.Values, token string, appAuthenticated bool, destination any) error {
 	if query == nil {
 		query = url.Values{}
 	}
@@ -54,12 +63,21 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, token s
 		_, _ = proof.Write([]byte(token))
 		query.Set("appsecret_proof", hex.EncodeToString(proof.Sum(nil)))
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.graphURL+path+"?"+query.Encode(), nil)
+	var request *http.Request
+	var err error
+	if method == http.MethodPost {
+		request, err = http.NewRequestWithContext(ctx, method, c.graphURL+path, strings.NewReader(query.Encode()))
+	} else {
+		request, err = http.NewRequestWithContext(ctx, method, c.graphURL+path+"?"+query.Encode(), nil)
+	}
 	if err != nil {
 		return ErrUnavailable
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	response, err := c.http.Do(request)
 	if err != nil {

@@ -91,19 +91,18 @@ func (h *MetaConnection) Assets(c echo.Context) error {
 func (h *MetaConnection) Select(c echo.Context) error {
 	var body struct {
 		AdAccountID string `json:"ad_account_id"`
-		DatasetID   string `json:"dataset_id"`
 	}
 	if err := decodeConnectionRequest(c, &body); err != nil {
 		return err
 	}
-	if !meta.ValidAccountID(body.AdAccountID) || !meta.ValidDatasetID(body.DatasetID) {
+	if !meta.ValidAccountID(body.AdAccountID) {
 		return echo.ErrBadRequest
 	}
 	identity, ok := service.RequestIdentityFromContext(c.Request().Context())
 	if !ok {
 		return echo.ErrInternalServerError
 	}
-	selected, err := h.service.Select(c.Request().Context(), identity.TenantID, body.AdAccountID, body.DatasetID)
+	selected, err := h.service.Select(c.Request().Context(), identity.TenantID, body.AdAccountID)
 	if err != nil {
 		return err
 	}

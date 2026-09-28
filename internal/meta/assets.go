@@ -21,13 +21,14 @@ type Dataset struct {
 	Name string `json:"name"`
 }
 
+const FlywheelDatasetName = "Flywheel Purchases"
+
 type Assets struct {
 	AdAccounts []AdAccount `json:"ad_accounts"`
-	Datasets   []Dataset   `json:"datasets"`
 }
 
 func (c *Client) Assets(ctx context.Context, token, business string) (Assets, error) {
-	result := Assets{AdAccounts: []AdAccount{}, Datasets: []Dataset{}}
+	result := Assets{AdAccounts: []AdAccount{}}
 	accounts := map[string]AdAccount{}
 	for _, edge := range []string{"owned_ad_accounts", "client_ad_accounts"} {
 		err := c.pages(ctx, "/"+business+"/"+edge, "id,name,currency,timezone_name", token, func(raw json.RawMessage) error {
@@ -48,25 +49,36 @@ func (c *Client) Assets(ctx context.Context, token, business string) (Assets, er
 			return Assets{}, err
 		}
 	}
-	datasets := map[string]Dataset{}
-	for _, edge := range []string{"owned_pixels", "client_pixels"} {
-		rows, err := c.datasets(ctx, "/"+business+"/"+edge, token)
-		if err != nil {
-			return Assets{}, err
-		}
-		for _, row := range rows {
-			datasets[row.ID] = row
-		}
-	}
 	for _, row := range accounts {
 		result.AdAccounts = append(result.AdAccounts, row)
 	}
-	for _, row := range datasets {
-		result.Datasets = append(result.Datasets, row)
-	}
 	sort.Slice(result.AdAccounts, func(i, j int) bool { return result.AdAccounts[i].ID < result.AdAccounts[j].ID })
-	sort.Slice(result.Datasets, func(i, j int) bool { return result.Datasets[i].ID < result.Datasets[j].ID })
 	return result, nil
+}
+
+func (c *Client) BusinessDatasets(ctx context.Context, token, business string) ([]Dataset, error) {
+	return c.datasets(ctx, "/"+business+"/ads_dataset", token)
+}
+
+func (c *Client) CreateDataset(ctx context.Context, token, business, account string) error {
+	var result struct {
+		ID string `json:"id"`
+	}
+	if err := c.post(ctx, "/"+business+"/ads_dataset", url.Values{"name": {FlywheelDatasetName}, "ad_account_id": {account}}, token, &result); err != nil {
+		return err
+	}
+	if !ValidDatasetID(result.ID) {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func (c *Client) AssociateDataset(ctx context.Context, token, dataset, account string) error {
+	var result struct {
+		Success *bool  `json:"success"`
+		ID      string `json:"id"`
+	}
+	return c.post(ctx, "/"+dataset+"/shared_accounts", url.Values{"account_id": {account}}, token, &result)
 }
 
 func (c *Client) DatasetLinked(ctx context.Context, token, account, dataset string) (bool, error) {
