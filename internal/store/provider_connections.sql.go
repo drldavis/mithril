@@ -19,6 +19,15 @@ SET status = 'disconnected',
     credentials_nonce = NULL,
     encryption_key_version = NULL,
     credentials_expires_at = NULL,
+    meta_token_type = NULL,
+    credential_generation = gen_random_uuid(),
+    meta_ad_account_id = NULL,
+    meta_ad_account_name = NULL,
+    meta_ad_account_currency = NULL,
+    meta_ad_account_timezone = NULL,
+    meta_dataset_id = NULL,
+    meta_dataset_name = NULL,
+    meta_setup_baseline_ids = NULL,
     updated_at = now()
 WHERE tenant_id = $1
   AND provider = $2
@@ -43,7 +52,8 @@ SELECT
     credentials_ciphertext,
     credentials_nonce,
     encryption_key_version,
-    credentials_expires_at
+    credentials_expires_at,
+    credential_generation
 FROM provider_connections
 WHERE tenant_id = $1
   AND provider = $2
@@ -61,6 +71,7 @@ type FindProviderConnectionRow struct {
 	CredentialsNonce      []byte             `json:"credentials_nonce"`
 	EncryptionKeyVersion  pgtype.Text        `json:"encryption_key_version"`
 	CredentialsExpiresAt  pgtype.Timestamptz `json:"credentials_expires_at"`
+	CredentialGeneration  uuid.UUID          `json:"credential_generation"`
 }
 
 func (q *Queries) FindProviderConnection(ctx context.Context, arg FindProviderConnectionParams) (FindProviderConnectionRow, error) {
@@ -72,6 +83,7 @@ func (q *Queries) FindProviderConnection(ctx context.Context, arg FindProviderCo
 		&i.CredentialsNonce,
 		&i.EncryptionKeyVersion,
 		&i.CredentialsExpiresAt,
+		&i.CredentialGeneration,
 	)
 	return i, err
 }
@@ -85,9 +97,10 @@ INSERT INTO provider_connections (
     credentials_ciphertext,
     credentials_nonce,
     encryption_key_version,
-    credentials_expires_at
+    credentials_expires_at,
+    meta_token_type
 )
-VALUES ($1, $2, $3, 'connected', $4, $5, $6, $7)
+VALUES ($1, $2, $3, 'connected', $4, $5, $6, $7, $8)
 ON CONFLICT (tenant_id, provider) DO UPDATE
 SET external_account_id = EXCLUDED.external_account_id,
     status = 'connected',
@@ -95,6 +108,15 @@ SET external_account_id = EXCLUDED.external_account_id,
     credentials_nonce = EXCLUDED.credentials_nonce,
     encryption_key_version = EXCLUDED.encryption_key_version,
     credentials_expires_at = EXCLUDED.credentials_expires_at,
+    meta_token_type = EXCLUDED.meta_token_type,
+    credential_generation = gen_random_uuid(),
+    meta_ad_account_id = CASE WHEN provider_connections.provider = 'meta' AND provider_connections.external_account_id = EXCLUDED.external_account_id THEN provider_connections.meta_ad_account_id END,
+    meta_ad_account_name = CASE WHEN provider_connections.provider = 'meta' AND provider_connections.external_account_id = EXCLUDED.external_account_id THEN provider_connections.meta_ad_account_name END,
+    meta_ad_account_currency = CASE WHEN provider_connections.provider = 'meta' AND provider_connections.external_account_id = EXCLUDED.external_account_id THEN provider_connections.meta_ad_account_currency END,
+    meta_ad_account_timezone = CASE WHEN provider_connections.provider = 'meta' AND provider_connections.external_account_id = EXCLUDED.external_account_id THEN provider_connections.meta_ad_account_timezone END,
+    meta_dataset_id = CASE WHEN provider_connections.provider = 'meta' AND provider_connections.external_account_id = EXCLUDED.external_account_id THEN provider_connections.meta_dataset_id END,
+    meta_dataset_name = CASE WHEN provider_connections.provider = 'meta' AND provider_connections.external_account_id = EXCLUDED.external_account_id THEN provider_connections.meta_dataset_name END,
+    meta_setup_baseline_ids = NULL,
     updated_at = now()
 `
 
@@ -106,6 +128,7 @@ type SaveProviderConnectionParams struct {
 	CredentialsNonce      []byte             `json:"credentials_nonce"`
 	EncryptionKeyVersion  pgtype.Text        `json:"encryption_key_version"`
 	CredentialsExpiresAt  pgtype.Timestamptz `json:"credentials_expires_at"`
+	MetaTokenType         pgtype.Text        `json:"meta_token_type"`
 }
 
 func (q *Queries) SaveProviderConnection(ctx context.Context, arg SaveProviderConnectionParams) error {
@@ -117,6 +140,7 @@ func (q *Queries) SaveProviderConnection(ctx context.Context, arg SaveProviderCo
 		arg.CredentialsNonce,
 		arg.EncryptionKeyVersion,
 		arg.CredentialsExpiresAt,
+		arg.MetaTokenType,
 	)
 	return err
 }

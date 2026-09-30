@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/drldavis/mithril/internal/credentials"
 	"github.com/drldavis/mithril/internal/migrations"
 	"github.com/drldavis/mithril/internal/service"
 	"github.com/drldavis/mithril/internal/store"
@@ -39,22 +40,34 @@ func TestSquareMigrationUpgradesAndRollsBackWithoutReplacingFoundation(t *testin
 	defer pool.Close()
 	tenant := insertProviderTenant(t, pool, "org_upgrade", "Upgrade tenant")
 	keyring := providerTestKeyring(t)
-	credentials := newProviderCredentialService(pool, keyring)
+	credentialService := newProviderCredentialService(pool, keyring)
 	merchant := "merchant"
 	credential := providerTestCredential{AccessToken: "private-token", RefreshToken: "private-refresh"}
-	if err := credentials.Save(context.Background(), service.SaveProviderCredentials{TenantID: tenant, Provider: service.ProviderSquare, ExternalAccountID: &merchant, Credential: credential}); err != nil {
+	// Seed the original foundation schema before later migrations add credential metadata.
+	sealed, err := credentials.NewVault(keyring).Seal(tenant, "square", credential)
+	if err != nil {
 		t.Fatal(err)
 	}
-	copyMigration("000002_square.up.sql")
-	copyMigration("000002_square.down.sql")
+	if _, err := pool.Exec(context.Background(), `INSERT INTO provider_connections
+		(tenant_id,provider,external_account_id,status,credentials_ciphertext,credentials_nonce,encryption_key_version)
+		VALUES ($1,'square',$2,'connected',$3,$4,$5)`, tenant, merchant, sealed.Ciphertext, sealed.Nonce, sealed.KeyID); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(repositoryRoot(t), "db", "migrations", "*.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		copyMigration(filepath.Base(file))
+	}
 	if err := migrations.Up(databaseURL, directory); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.Up(databaseURL, directory); err != nil {
 		t.Fatal(err)
 	}
-	assertProviderCredential(t, credentials, tenant, service.ProviderSquare, credential)
-	status, err := service.NewConnectionsService(store.NewSquareStore(pool), nil).Get(context.Background(), tenant)
+	assertProviderCredential(t, credentialService, tenant, service.ProviderSquare, credential)
+	status, err := service.NewConnectionsService(store.NewSquareStore(pool), store.NewMetaConnectionStore(pool), nil).Get(context.Background(), tenant)
 	if err != nil || status.Square.Status != "connected" || status.Square.SyncStatus != "not_started" {
 		t.Fatalf("upgrade status %+v %v", status, err)
 	}
@@ -71,13 +84,12 @@ func TestSquareMigrationUpgradesAndRollsBackWithoutReplacingFoundation(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = migrator.Steps(-1); err != nil {
+	if err = migrator.Migrate(1); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = migrator.Close()
-	assertProviderCredential(t, credentials, tenant, service.ProviderSquare, credential)
 	if err := migrations.Up(databaseURL, directory); err != nil {
 		t.Fatal(err)
 	}
-	assertProviderCredential(t, credentials, tenant, service.ProviderSquare, credential)
+	assertProviderCredential(t, credentialService, tenant, service.ProviderSquare, credential)
 }

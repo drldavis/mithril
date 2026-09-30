@@ -1,14 +1,31 @@
+import type { Fetch } from "../api/MeApi";
+import type { ClerkSession } from "../auth/ClerkSession";
+import { MetaConnection } from "./MetaConnection";
+
 interface ProtectedShellProps {
   readonly tenantName: string;
   readonly onSignOut: () => Promise<void>;
+  readonly fetcher?: Fetch;
+  readonly session: ClerkSession;
 }
 
-export function ProtectedShell({ tenantName, onSignOut }: ProtectedShellProps) {
+export function ProtectedShell({
+  tenantName,
+  onSignOut,
+  fetcher,
+  session,
+}: ProtectedShellProps) {
   return (
     <main className="app-shell">
       <p className="eyebrow">Pineapple Attribution</p>
       <h1>{tenantName}</h1>
-      <p>Your attribution workspace is ready.</p>
+      {window.location.pathname === "/connections" ? (
+        <MetaConnection fetcher={fetcher} session={session} />
+      ) : (
+        <p>
+          <a href="/connections">Manage connections</a>
+        </p>
+      )}
       <button type="button" onClick={() => void onSignOut()}>
         Sign out
       </button>

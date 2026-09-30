@@ -61,8 +61,9 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 	squareService := service.NewSquareService(squareStore, credentials.NewVault(applicationConfig.CredentialKeyring), squareClient, nil)
 	squareHandler := handler.NewSquare(squareService)
 	routes := protectedRoutes(applicationConfig.ClerkSecretKey, pool)
+	addMetaRoutes(routes, applicationConfig.Meta, pool, providerCredentials)
 	routes.Square = squareHandler
-	routes.Connections = handler.NewConnections(service.NewConnectionsService(squareStore, nil))
+	routes.Connections = handler.NewConnections(service.NewConnectionsService(squareStore, store.NewMetaConnectionStore(pool), nil))
 	var loops []background.Loop
 	if squareClient != nil {
 		loops = append(loops, background.Loop{Name: "square", Run: func(ctx context.Context) error { return background.RunSquare(ctx, squareService, logger, nil) }})

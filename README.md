@@ -81,7 +81,7 @@ Set all four backend variables to enable Square:
 - `SQUARE_ENVIRONMENT`: `sandbox` or `production`.
 - `SQUARE_REDIRECT_URI`: the registered absolute `/oauth/square/callback` URL. Use HTTPS; HTTP is accepted only for localhost Sandbox development (`APP_ENV=development`).
 
-Leaving all four unset preserves foundation-only startup. A partial configuration fails startup. These values never belong in frontend build arguments. Apply migration `000002_square` with the existing migration command before running the backend.
+Leaving all four unset preserves foundation-only startup. A partial configuration fails startup. These values never belong in frontend build arguments. Apply migration `000002_square` with the existing migration command before running the backend. A database that already ran Meta migrations `000003` or later before this branch was merged will skip `000002`; its upgrade needs a separate plan to apply the missing Square schema without losing existing data. Fresh databases and databases still at the foundation migration apply the full sequence normally.
 
 The application requests `MERCHANT_PROFILE_READ`, `PAYMENTS_READ`, and `CUSTOMERS_READ`. The authenticated `POST /api/v1/connections/square/authorize` response gives the browser its authorization URL and sets an HttpOnly state cookie. Initiation and callback must use the same hostname. The callback validates that cookie and consumes its database attempt once. It returns the fixed redirect from `docs/api.md`; `GET /api/v1/connections` exposes safe local status. Reconnecting a different merchant is rejected and preserves the original connection and payments.
 
@@ -94,3 +94,56 @@ Payment completion is immutable: use Square's card capture timestamp when availa
 Only minimal payment facts and eligibility are durable. The backend retrieves the current Payment and Customer for pending/waiting checks and delivery preparation; email, phone, hashes, customer IDs, and full provider objects are never persisted. Proven missing contacts wait for seven days, then become unmatched. Lookup failures remain pending, including after the deadline. A later canonical Payment update can reconsider unmatched records; Customer-only changes after the deadline are not independently polled.
 
 The server-only `SquareService` exposes `ListPayments`, `GetPayment`, and `PreparePayment` for later consumers. `PreparePayment` returns transient contacts only after checking current eligibility. Connecting Square leaves tracking inactive. A future operational pilot caller can use `PrepareTestPayment` for one controlled payment while inactive, then `ActivateTracking` to set the prospective start once. This project adds neither an activation CLI/browser endpoint nor Meta delivery, reporting, or aggregation. Automated tests use disposable PostgreSQL and a simulated Square network; real seller authorization remains a separate configured Sandbox acceptance check.
+
+## Meta connection setup
+
+The backend uses a user-token Facebook Login for Business configuration and
+Meta's Business On Behalf Of API. Set `META_APP_ID`, `META_APP_SECRET`,
+`META_LOGIN_CONFIG_ID`, `META_PARTNER_BUSINESS_ID` (the portfolio that owns the
+app), `META_PARTNER_SYSTEM_USER_TOKEN` (an admin system-user token from that
+portfolio), and `META_REDIRECT_URI` together. Store the token in a secret manager
+or the ignored `.env.local` for development; never commit it. Leaving all values
+empty disables live Meta operations with a safe 503 response; stored state remains
+readable. Partial or invalid configuration prevents startup.
+
+The customer grants a user token once. Flywheel uses it to find or create the
+"Flywheel Purchases" dataset, associate it with the selected ad account, establish
+the On Behalf Of relationship, and assign that ad account to the customer system user.
+Flywheel verifies that the customer system user can read the dataset.
+Flywheel stores the customer system-user token in the encrypted credential service
+for delivery and reporting. If provisioning fails, the saved dataset is retained
+and selection can be retried without another customer login. The user-token
+configuration needs `business_management` and `ads_management`; the partner admin
+token needs `business_management`, `ads_management`, and `ads_read`. Confirm app
+access tiers and review requirements in the Meta dashboard. See
+[Meta's Business On Behalf Of guide](https://developers.facebook.com/docs/marketing-api/business-manager/guides/on-behalf-of/).
+The backend pins Graph API and the login dialog to `v25.0`.
+
+The callback must be exactly `/oauth/meta/callback` on the configured HTTPS origin,
+with no query string or fragment. Development also accepts HTTP on loopback
+addresses, for example `http://localhost:8080/oauth/meta/callback`. Use the Go
+backend port for local OAuth: the Vite proxy does not forward this callback.
+Initiation and callback must share the browser's cookie host. The final redirect
+is the fixed `/connections` route on that backend origin.
+
+Run migrations before starting the backend. Migration `000003` adds OAuth
+attempts and selection metadata; `000005` retains the old setup column while a
+previous release may still be serving; `000006` records the OAuth purpose and
+token type. Tokens use the foundation's encrypted credential service. Setup
+requests for the same Meta business are serialized. Retries reuse the saved
+dataset or recover one by name. Reconnection preserves the selected account
+and dataset.
+
+Connection reads report locally known expiry and the last observed authorization
+state. Asset operations inspect the token, detect revocation or missing grants,
+and mark the connection as needing reauthorization. There is no refresh-token
+grant or background renewal process. System-user tokens can have no scheduled expiry but
+are still revocable. The client business can remove authorization in Meta Business
+Settings under Connected apps; reconnect through the website to restore access.
+
+Automated tests use disposable PostgreSQL and a local Meta HTTP server. Before
+production acceptance, use the actual approved app and client portfolio to verify
+OAuth, owned/shared paginated assets, selection, restart persistence, Connected apps
+revocation, and reconnection. Synthetic tests cannot certify Meta app approval.
+Conversions API delivery, Insights, dashboard aggregation, and Square integration
+are outside this feature; do not send Purchase events during this connection test.

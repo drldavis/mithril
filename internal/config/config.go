@@ -33,6 +33,7 @@ func (s Square) Enabled() bool { return s.ApplicationID != "" }
 
 type Serve struct {
 	Square            Square
+	Meta              Meta
 	ClerkSecretKey    string
 	CredentialKeyring credentials.Keyring
 	DatabaseURL       string
@@ -89,7 +90,12 @@ func LoadServe(getenv Getenv) (Serve, error) {
 	if err != nil {
 		return Serve{}, err
 	}
+	meta, err := loadMeta(getenv, environment(getenv))
+	if err != nil {
+		return Serve{}, err
+	}
 	return Serve{
+		Meta:              meta,
 		Square:            square,
 		ClerkSecretKey:    clerkSecretKey,
 		CredentialKeyring: credentialKeyring,

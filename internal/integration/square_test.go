@@ -204,7 +204,7 @@ func (f *squareFixture) buildRouter(t *testing.T) {
 func (f *squareFixture) reconstruct() {
 	storage := store.NewSquareStore(f.pool)
 	f.service = service.NewSquareService(storage, credentials.NewVault(f.keyring), f.client, f.clock.Now)
-	f.status = service.NewConnectionsService(storage, f.clock.Now)
+	f.status = service.NewConnectionsService(storage, store.NewMetaConnectionStore(f.pool), f.clock.Now)
 }
 func (f *squareFixture) request(method, path, body, token string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))

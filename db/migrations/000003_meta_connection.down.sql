@@ -1,0 +1,12 @@
+DROP TABLE meta_oauth_attempts;
+ALTER TABLE provider_connections
+    DROP CONSTRAINT meta_selection_complete,
+    DROP CONSTRAINT meta_selection_ids_nonempty,
+    DROP CONSTRAINT meta_selection_provider,
+    DROP COLUMN credential_generation,
+    DROP COLUMN meta_ad_account_id,
+    DROP COLUMN meta_ad_account_name,
+    DROP COLUMN meta_ad_account_currency,
+    DROP COLUMN meta_ad_account_timezone,
+    DROP COLUMN meta_dataset_id,
+    DROP COLUMN meta_dataset_name;
