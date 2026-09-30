@@ -72,3 +72,56 @@ The TypeScript IaC requires Node.js 22 or newer, the repository's root npm depen
 Use a production credential-encryption key generated from cryptographically secure random bytes. `CLERK_SECRET_KEY` and both credential-encryption settings are server-only; `VITE_CLERK_PUBLISHABLE_KEY` is browser-safe and is also available to the Docker build. Keep `STATIC_DIR=/app/web/dist` and `MIGRATIONS_DIR=/app/db/migrations` from the image unless the image layout changes.
 
 The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving process runs only `./mithril`; ordinary restarts do not execute migrations.
+
+## Meta connection setup
+
+The backend uses a user-token Facebook Login for Business configuration and
+Meta's Business On Behalf Of API. Set `META_APP_ID`, `META_APP_SECRET`,
+`META_LOGIN_CONFIG_ID`, `META_PARTNER_BUSINESS_ID` (the portfolio that owns the
+app), `META_PARTNER_SYSTEM_USER_TOKEN` (an admin system-user token from that
+portfolio), and `META_REDIRECT_URI` together. Store the token in a secret manager
+or the ignored `.env.local` for development; never commit it. Leaving all values
+empty disables live Meta operations with a safe 503 response; stored state remains
+readable. Partial or invalid configuration prevents startup.
+
+The customer grants a user token once. Flywheel uses it to find or create the
+"Flywheel Purchases" dataset, associate it with the selected ad account, establish
+the On Behalf Of relationship, and assign that ad account to the customer system user.
+Flywheel verifies that the customer system user can read the dataset.
+Flywheel stores the customer system-user token in the encrypted credential service
+for delivery and reporting. If provisioning fails, the saved dataset is retained
+and selection can be retried without another customer login. The user-token
+configuration needs `business_management` and `ads_management`; the partner admin
+token needs `business_management`, `ads_management`, and `ads_read`. Confirm app
+access tiers and review requirements in the Meta dashboard. See
+[Meta's Business On Behalf Of guide](https://developers.facebook.com/docs/marketing-api/business-manager/guides/on-behalf-of/).
+The backend pins Graph API and the login dialog to `v25.0`.
+
+The callback must be exactly `/oauth/meta/callback` on the configured HTTPS origin,
+with no query string or fragment. Development also accepts HTTP on loopback
+addresses, for example `http://localhost:8080/oauth/meta/callback`. Use the Go
+backend port for local OAuth: the Vite proxy does not forward this callback.
+Initiation and callback must share the browser's cookie host. The final redirect
+is the fixed `/connections` route on that backend origin.
+
+Run migrations before starting the backend. Migration `000003` adds OAuth
+attempts and selection metadata; `000005` retains the old setup column while a
+previous release may still be serving; `000006` records the OAuth purpose and
+token type. Tokens use the foundation's encrypted credential service. Setup
+requests for the same Meta business are serialized. Retries reuse the saved
+dataset or recover one by name. Reconnection preserves the selected account
+and dataset.
+
+Connection reads report locally known expiry and the last observed authorization
+state. Asset operations inspect the token, detect revocation or missing grants,
+and mark the connection as needing reauthorization. There is no refresh-token
+grant or background renewal process. System-user tokens can have no scheduled expiry but
+are still revocable. The client business can remove authorization in Meta Business
+Settings under Connected apps; reconnect through the website to restore access.
+
+Automated tests use disposable PostgreSQL and a local Meta HTTP server. Before
+production acceptance, use the actual approved app and client portfolio to verify
+OAuth, owned/shared paginated assets, selection, restart persistence, Connected apps
+revocation, and reconnection. Synthetic tests cannot certify Meta app approval.
+Conversions API delivery, Insights, dashboard aggregation, and Square integration
+are outside this feature; do not send Purchase events during this connection test.

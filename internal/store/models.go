@@ -9,6 +9,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type MetaOauthAttempt struct {
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	StateHash          []byte             `json:"state_hash"`
+	BrowserBindingHash []byte             `json:"browser_binding_hash"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt         pgtype.Timestamptz `json:"consumed_at"`
+	Purpose            string             `json:"purpose"`
+}
+
 type ProviderConnection struct {
 	ID                    uuid.UUID          `json:"id"`
 	TenantID              uuid.UUID          `json:"tenant_id"`
@@ -21,6 +31,15 @@ type ProviderConnection struct {
 	CredentialsExpiresAt  pgtype.Timestamptz `json:"credentials_expires_at"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	CredentialGeneration  uuid.UUID          `json:"credential_generation"`
+	MetaAdAccountID       pgtype.Text        `json:"meta_ad_account_id"`
+	MetaAdAccountName     pgtype.Text        `json:"meta_ad_account_name"`
+	MetaAdAccountCurrency pgtype.Text        `json:"meta_ad_account_currency"`
+	MetaAdAccountTimezone pgtype.Text        `json:"meta_ad_account_timezone"`
+	MetaDatasetID         pgtype.Text        `json:"meta_dataset_id"`
+	MetaDatasetName       pgtype.Text        `json:"meta_dataset_name"`
+	MetaSetupBaselineIds  []string           `json:"meta_setup_baseline_ids"`
+	MetaTokenType         pgtype.Text        `json:"meta_token_type"`
 }
 
 type Tenant struct {

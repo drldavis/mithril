@@ -16,7 +16,9 @@ import (
 var ErrProviderConnectionNotFound = errors.New("provider connection not found")
 
 type ProviderCredentialRecord struct {
+	Generation        uuid.UUID
 	ExternalAccountID *string
+	MetaTokenType     *string
 	Sealed            credentials.Sealed
 	ExpiresAt         *time.Time
 }
@@ -43,6 +45,7 @@ func (providerStore *ProviderConnectionStore) SaveConnected(
 		CredentialsNonce:      record.Sealed.Nonce,
 		EncryptionKeyVersion:  pgtype.Text{String: record.Sealed.KeyID, Valid: true},
 		CredentialsExpiresAt:  nullableTimestamp(record.ExpiresAt),
+		MetaTokenType:         nullableText(record.MetaTokenType),
 	})
 	if err != nil {
 		return fmt.Errorf("save provider connection: %w", err)
@@ -75,7 +78,8 @@ func (providerStore *ProviderConnectionStore) FindConnected(
 			Nonce:      row.CredentialsNonce,
 			KeyID:      row.EncryptionKeyVersion.String,
 		},
-		ExpiresAt: timestampPointer(row.CredentialsExpiresAt),
+		ExpiresAt:  timestampPointer(row.CredentialsExpiresAt),
+		Generation: row.CredentialGeneration,
 	}, nil
 }
 

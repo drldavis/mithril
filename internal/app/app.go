@@ -48,10 +48,12 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 		store.NewProviderConnectionStore(pool),
 		credentials.NewVault(applicationConfig.CredentialKeyring),
 	)
+	routes := protectedRoutes(applicationConfig.ClerkSecretKey, pool)
+	addMetaRoutes(routes, applicationConfig.Meta, pool, providerCredentials)
 	application, err := New(applicationConfig, logger, Dependencies{
 		CloseDatabase:       pool.Close,
 		DatabaseHealth:      pool,
-		ProtectedRoutes:     protectedRoutes(applicationConfig.ClerkSecretKey, pool),
+		ProtectedRoutes:     routes,
 		ProviderCredentials: providerCredentials,
 	})
 	if err != nil {
