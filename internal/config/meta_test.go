@@ -28,6 +28,8 @@ func TestMetaConfigurationThroughLoadServe(t *testing.T) {
 			values["META_APP_ID"] = "1234"
 			values["META_APP_SECRET"] = "synthetic-meta-secret"
 			values["META_LOGIN_CONFIG_ID"] = "5678"
+			values["META_PARTNER_BUSINESS_ID"] = "9876"
+			values["META_PARTNER_SYSTEM_USER_TOKEN"] = "synthetic-partner-token"
 			values["META_REDIRECT_URI"] = test.redirect
 			got, err := config.LoadServe(environment(values))
 			if (err != nil) != test.invalid {
@@ -41,12 +43,14 @@ func TestMetaConfigurationThroughLoadServe(t *testing.T) {
 			}
 		})
 	}
-	keys := []string{"META_APP_ID", "META_APP_SECRET", "META_LOGIN_CONFIG_ID", "META_REDIRECT_URI"}
+	keys := []string{"META_APP_ID", "META_APP_SECRET", "META_LOGIN_CONFIG_ID", "META_PARTNER_BUSINESS_ID", "META_PARTNER_SYSTEM_USER_TOKEN", "META_REDIRECT_URI"}
 	for _, missing := range keys {
 		values := validServeEnvironment()
 		values["META_APP_ID"] = "1234"
 		values["META_APP_SECRET"] = "synthetic-meta-secret"
 		values["META_LOGIN_CONFIG_ID"] = "5678"
+		values["META_PARTNER_BUSINESS_ID"] = "9876"
+		values["META_PARTNER_SYSTEM_USER_TOKEN"] = "synthetic-partner-token"
 		values["META_REDIRECT_URI"] = "https://mithril.test/oauth/meta/callback"
 		delete(values, missing)
 		if _, err := config.LoadServe(environment(values)); err == nil {

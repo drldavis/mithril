@@ -51,14 +51,16 @@ func (l *metaLog) Write(p []byte) (int, error) {
 func (l *metaLog) text() string { l.mu.Lock(); defer l.mu.Unlock(); return l.buffer.String() }
 
 type metaBoundary struct {
-	t              *testing.T
-	server         *httptest.Server
-	mu             sync.Mutex
-	override       func(http.ResponseWriter, *http.Request) bool
-	calls          []string
-	datasetCreated bool
-	creates        int
-	associated     map[string]bool
+	t               *testing.T
+	server          *httptest.Server
+	mu              sync.Mutex
+	override        func(http.ResponseWriter, *http.Request) bool
+	calls           []string
+	datasetCreated  bool
+	creates         int
+	associated      map[string]bool
+	managedBusiness bool
+	assignedUsers   map[string]bool
 }
 
 func (b *metaBoundary) set(override func(http.ResponseWriter, *http.Request) bool) {
@@ -103,6 +105,14 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch r.URL.Path {
 	case "/v25.0/oauth/access_token":
+		if r.Method == http.MethodPost {
+			_ = r.ParseForm()
+			if r.Form.Get("grant_type") != "fb_exchange_token" || r.Form.Get("fb_exchange_token") == "" {
+				b.t.Error("incorrect user-token extension")
+			}
+			writeMetaJSON(w, map[string]any{"access_token": "synthetic-token-extended-" + strings.TrimPrefix(r.Form.Get("fb_exchange_token"), "synthetic-token-"), "expires_in": 5184000})
+			return
+		}
 		if r.URL.Query().Get("client_id") != "1234" || r.URL.Query().Get("client_secret") != "synthetic-meta-secret" ||
 			r.URL.Query().Get("redirect_uri") != "https://mithril.test/oauth/meta/callback" {
 			b.t.Error("incorrect exchange parameters")
@@ -112,25 +122,85 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer 1234|synthetic-meta-secret" || r.URL.Query().Get("input_token") == "" {
 			b.t.Error("incorrect inspection authentication")
 		}
-		writeMetaJSON(w, map[string]any{"data": validMetaInspection()})
+		inspection := validMetaInspection()
+		inputToken := r.URL.Query().Get("input_token")
+		if strings.Contains(inputToken, "partner") {
+			inspection["user_id"] = "321"
+		} else if strings.Contains(inputToken, "client-system") {
+			inspection["user_id"] = "654"
+		} else if !strings.Contains(inputToken, "delivery") {
+			inspection["type"] = "USER"
+			inspection["expires_at"] = time.Now().Add(60 * 24 * time.Hour).Unix()
+			inspection["scopes"] = []string{"ads_management", "business_management"}
+		}
+		writeMetaJSON(w, map[string]any{"data": inspection})
 	case "/v25.0/me":
-		writeMetaJSON(w, map[string]any{"id": "789", "client_business_id": "999"})
+		id := "789"
+		if strings.Contains(r.Header.Get("Authorization"), "client-system") {
+			id = "654"
+		}
+		writeMetaJSON(w, map[string]any{"id": id, "client_business_id": "999"})
+	case "/v25.0/999/access_token":
+		b.mu.Lock()
+		managed := b.managedBusiness
+		b.mu.Unlock()
+		if !managed {
+			w.WriteHeader(http.StatusBadRequest)
+			writeMetaJSON(w, map[string]any{"error": map[string]any{"code": 1, "error_subcode": 1690164}})
+			return
+		}
+		if r.Form.Get("app_id") != "1234" || r.Form.Get("scope") != "business_management,ads_management,ads_read" ||
+			r.Header.Get("Authorization") != "Bearer synthetic-partner-token" {
+			b.t.Error("incorrect client system-user mint")
+		}
+		writeMetaJSON(w, map[string]any{"access_token": "synthetic-client-system-token"})
+	case "/v25.0/9876/managed_businesses":
+		if r.Method != http.MethodPost || r.Form.Get("existing_client_business_id") != "999" ||
+			!strings.Contains(r.Header.Get("Authorization"), "synthetic-token-extended-") {
+			b.t.Error("incorrect on-behalf-of relationship request")
+		}
+		b.mu.Lock()
+		b.managedBusiness = true
+		b.mu.Unlock()
+		writeMetaJSON(w, map[string]any{"id": "999"})
+	case "/v25.0/act_123/assigned_users":
+		b.mu.Lock()
+		assigned := b.assignedUsers[r.URL.Path]
+		b.mu.Unlock()
+		if r.Method == http.MethodGet {
+			rows := []any{}
+			if assigned {
+				rows = append(rows, map[string]any{"id": "654", "tasks": []string{"ANALYZE"}})
+			}
+			writeMetaJSON(w, map[string]any{"data": rows})
+			return
+		}
+		if r.Form.Get("business") != "" || r.Form.Get("user") != "654" || r.Form.Get("tasks") != "ANALYZE" {
+			b.t.Error("incorrect asset assignment")
+		}
+		b.mu.Lock()
+		if b.assignedUsers == nil {
+			b.assignedUsers = map[string]bool{}
+		}
+		b.assignedUsers[r.URL.Path] = true
+		b.mu.Unlock()
+		writeMetaJSON(w, map[string]any{"success": true})
+	case "/v25.0/me/businesses":
+		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "999"}}})
+	case "/v25.0/888":
+		writeMetaJSON(w, map[string]any{"id": "888", "name": "Flywheel Purchases"})
 	case "/v25.0/999/owned_ad_accounts":
 		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "act_123", "name": "Pineapple Ads", "currency": "USD", "timezone_name": "America/Denver"}, map[string]any{"id": "act_124", "name": "Other Ads", "currency": "CAD", "timezone_name": "America/Toronto"}}})
 	case "/v25.0/999/client_ad_accounts":
 		writeMetaJSON(w, map[string]any{"data": []any{map[string]any{"id": "act_123", "name": "Pineapple Ads", "currency": "USD", "timezone_name": "America/Denver"}}})
 	case "/v25.0/999/ads_dataset":
 		if r.Method == http.MethodPost {
-			if r.Form.Get("name") != "Flywheel Purchases" || r.Form.Get("ad_account_id") == "" {
+			if r.Form.Get("name") != "Flywheel Purchases" || r.Form.Get("ad_account_id") != "" {
 				b.t.Error("incorrect dataset creation")
 			}
 			b.mu.Lock()
 			b.datasetCreated = true
 			b.creates++
-			if b.associated == nil {
-				b.associated = map[string]bool{}
-			}
-			b.associated[r.Form.Get("ad_account_id")] = true
 			b.mu.Unlock()
 			writeMetaJSON(w, map[string]any{"id": "888"})
 			return
@@ -146,7 +216,7 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 	case "/v25.0/act_123/adspixels", "/v25.0/act_124/adspixels":
 		account := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v25.0/"), "/adspixels")
 		b.mu.Lock()
-		linked := b.datasetCreated && b.associated[account]
+		linked := b.associated[account]
 		b.mu.Unlock()
 		rows := []any{map[string]any{"id": "456", "name": "Pineapple Dataset"}}
 		if linked {
@@ -154,11 +224,16 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 		}
 		writeMetaJSON(w, map[string]any{"data": rows})
 	case "/v25.0/888/shared_accounts":
+		if r.Method != http.MethodPost || r.Form.Get("business") != "999" ||
+			(r.Form.Get("account_id") != "123" && r.Form.Get("account_id") != "124") {
+			writeMetaJSON(w, map[string]any{"error": map[string]any{"code": 100}})
+			return
+		}
 		b.mu.Lock()
 		if b.associated == nil {
 			b.associated = map[string]bool{}
 		}
-		b.associated[r.Form.Get("account_id")] = true
+		b.associated["act_"+r.Form.Get("account_id")] = true
 		b.mu.Unlock()
 		writeMetaJSON(w, map[string]any{"success": true})
 	default:
@@ -168,8 +243,15 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 }
 
 func validMetaInspection() map[string]any {
-	return map[string]any{"app_id": "1234", "is_valid": true, "user_id": "789", "expires_at": 0,
+	return map[string]any{"app_id": "1234", "is_valid": true, "user_id": "789", "type": "SYSTEM_USER", "expires_at": 0,
 		"scopes": []string{"ads_read", "ads_management", "business_management", "pages_read_engagement", "pages_show_list"}}
+}
+func userMetaInspection() map[string]any {
+	inspection := validMetaInspection()
+	inspection["type"] = "USER"
+	inspection["scopes"] = []string{"ads_management", "business_management"}
+	inspection["expires_at"] = time.Now().Add(60 * 24 * time.Hour).Unix()
+	return inspection
 }
 func writeMetaJSON(w http.ResponseWriter, value any) { _ = json.NewEncoder(w).Encode(value) }
 
@@ -184,6 +266,7 @@ type metaHarness struct {
 	otherToken string
 	keySource  *integrationSigningKeySource
 	directory  *organizationDirectoryStub
+	onBehalfOf bool
 }
 
 func newMetaHarness(t *testing.T, pool *pgxpool.Pool) *metaHarness {
@@ -217,8 +300,13 @@ func (h *metaHarness) rebuild(configured bool) {
 	authentication := authmiddleware.NewAuthentication(verifier, identity)
 	var client *meta.Client
 	if configured {
-		client = meta.NewClientWithHTTP(meta.Config{AppID: "1234", AppSecret: "synthetic-meta-secret", LoginConfigID: "5678",
-			RedirectURI: "https://mithril.test/oauth/meta/callback"}, h.boundary.server.Client().Transport, h.boundary.server.URL+"/v25.0")
+		config := meta.Config{AppID: "1234", AppSecret: "synthetic-meta-secret", LoginConfigID: "5678",
+			RedirectURI: "https://mithril.test/oauth/meta/callback"}
+		if h.onBehalfOf {
+			config.PartnerBusinessID = "9876"
+			config.PartnerSystemUserToken = "synthetic-partner-token"
+		}
+		client = meta.NewClientWithHTTP(config, h.boundary.server.Client().Transport, h.boundary.server.URL+"/v25.0")
 	}
 	connectionStore := store.NewMetaConnectionStore(h.pool)
 	credentials := newProviderCredentialService(h.pool, providerTestKeyring(h.t))
@@ -262,12 +350,20 @@ type metaAttempt struct {
 
 func (h *metaHarness) authorize() metaAttempt {
 	h.t.Helper()
-	return h.authorizeFor(h.token)
+	return h.authorizeWithPurpose(h.token, "")
 }
 
 func (h *metaHarness) authorizeFor(token string) metaAttempt {
+	return h.authorizeWithPurpose(token, "")
+}
+
+func (h *metaHarness) authorizeWithPurpose(token, purpose string) metaAttempt {
 	h.t.Helper()
-	response := h.requestWithToken("POST", metaBase+"/authorize", "{}", token)
+	requestBody := "{}"
+	if purpose != "" {
+		requestBody = fmt.Sprintf(`{"purpose":%q}`, purpose)
+	}
+	response := h.requestWithToken("POST", metaBase+"/authorize", requestBody, token)
 	requireMetaStatus(h.t, response, 200)
 	var body struct {
 		URL string `json:"authorization_url"`
@@ -293,6 +389,7 @@ func (h *metaHarness) connect(code string) {
 	response := h.callback(h.authorize(), code)
 	requireMetaRedirect(h.t, response, true)
 }
+
 func (h *metaHarness) state() connectionsResponse {
 	h.t.Helper()
 	response := h.request("GET", "/api/v1/connections", "")

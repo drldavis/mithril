@@ -12,50 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const beginMetaDatasetSetup = `-- name: BeginMetaDatasetSetup :execrows
-UPDATE provider_connections SET meta_ad_account_id = $3, meta_ad_account_name = $4,
-    meta_ad_account_currency = $5, meta_ad_account_timezone = $6,
-    meta_setup_baseline_ids = $7, updated_at = now()
-WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
-    AND status = 'connected'
-    AND meta_dataset_id IS NULL AND meta_setup_baseline_ids IS NULL
-    AND (credentials_expires_at IS NULL OR credentials_expires_at > $8)
-`
-
-type BeginMetaDatasetSetupParams struct {
-	TenantID              uuid.UUID          `json:"tenant_id"`
-	CredentialGeneration  uuid.UUID          `json:"credential_generation"`
-	MetaAdAccountID       pgtype.Text        `json:"meta_ad_account_id"`
-	MetaAdAccountName     pgtype.Text        `json:"meta_ad_account_name"`
-	MetaAdAccountCurrency pgtype.Text        `json:"meta_ad_account_currency"`
-	MetaAdAccountTimezone pgtype.Text        `json:"meta_ad_account_timezone"`
-	MetaSetupBaselineIds  []string           `json:"meta_setup_baseline_ids"`
-	AtTime                pgtype.Timestamptz `json:"at_time"`
-}
-
-func (q *Queries) BeginMetaDatasetSetup(ctx context.Context, arg BeginMetaDatasetSetupParams) (int64, error) {
-	result, err := q.db.Exec(ctx, beginMetaDatasetSetup,
-		arg.TenantID,
-		arg.CredentialGeneration,
-		arg.MetaAdAccountID,
-		arg.MetaAdAccountName,
-		arg.MetaAdAccountCurrency,
-		arg.MetaAdAccountTimezone,
-		arg.MetaSetupBaselineIds,
-		arg.AtTime,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const changeMetaAdAccount = `-- name: ChangeMetaAdAccount :execrows
 UPDATE provider_connections SET meta_ad_account_id = $3, meta_ad_account_name = $4,
     meta_ad_account_currency = $5, meta_ad_account_timezone = $6, updated_at = now()
 WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
     AND status = 'connected' AND meta_dataset_id IS NOT NULL
-    AND (credentials_expires_at IS NULL OR credentials_expires_at > $7)
+    AND external_account_id = $7
+    AND (credentials_expires_at IS NULL OR credentials_expires_at > $8)
 `
 
 type ChangeMetaAdAccountParams struct {
@@ -65,6 +28,7 @@ type ChangeMetaAdAccountParams struct {
 	MetaAdAccountName     pgtype.Text        `json:"meta_ad_account_name"`
 	MetaAdAccountCurrency pgtype.Text        `json:"meta_ad_account_currency"`
 	MetaAdAccountTimezone pgtype.Text        `json:"meta_ad_account_timezone"`
+	BusinessID            pgtype.Text        `json:"business_id"`
 	AtTime                pgtype.Timestamptz `json:"at_time"`
 }
 
@@ -76,6 +40,7 @@ func (q *Queries) ChangeMetaAdAccount(ctx context.Context, arg ChangeMetaAdAccou
 		arg.MetaAdAccountName,
 		arg.MetaAdAccountCurrency,
 		arg.MetaAdAccountTimezone,
+		arg.BusinessID,
 		arg.AtTime,
 	)
 	if err != nil {
@@ -113,7 +78,7 @@ const claimMetaOAuthAttempt = `-- name: ClaimMetaOAuthAttempt :one
 UPDATE meta_oauth_attempts SET consumed_at = $3
 WHERE state_hash = $1 AND browser_binding_hash = $2 AND consumed_at IS NULL
     AND created_at <= $3 AND expires_at > $3
-RETURNING tenant_id
+RETURNING tenant_id, purpose
 `
 
 type ClaimMetaOAuthAttemptParams struct {
@@ -122,20 +87,26 @@ type ClaimMetaOAuthAttemptParams struct {
 	AtTime             pgtype.Timestamptz `json:"at_time"`
 }
 
-func (q *Queries) ClaimMetaOAuthAttempt(ctx context.Context, arg ClaimMetaOAuthAttemptParams) (uuid.UUID, error) {
+type ClaimMetaOAuthAttemptRow struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	Purpose  string    `json:"purpose"`
+}
+
+func (q *Queries) ClaimMetaOAuthAttempt(ctx context.Context, arg ClaimMetaOAuthAttemptParams) (ClaimMetaOAuthAttemptRow, error) {
 	row := q.db.QueryRow(ctx, claimMetaOAuthAttempt, arg.StateHash, arg.BrowserBindingHash, arg.AtTime)
-	var tenant_id uuid.UUID
-	err := row.Scan(&tenant_id)
-	return tenant_id, err
+	var i ClaimMetaOAuthAttemptRow
+	err := row.Scan(&i.TenantID, &i.Purpose)
+	return i, err
 }
 
 const completeMetaDatasetSetup = `-- name: CompleteMetaDatasetSetup :execrows
-UPDATE provider_connections SET meta_ad_account_id = $3, meta_ad_account_name = $4,
+UPDATE provider_connections SET external_account_id = $8,
+    meta_ad_account_id = $3, meta_ad_account_name = $4,
     meta_ad_account_currency = $5, meta_ad_account_timezone = $6,
     meta_dataset_id = $7, meta_dataset_name = 'Flywheel Purchases', updated_at = now()
 WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
-    AND status = 'connected' AND meta_setup_baseline_ids IS NOT NULL
-    AND (credentials_expires_at IS NULL OR credentials_expires_at > $8)
+    AND status = 'connected' AND meta_dataset_id IS NULL
+    AND (credentials_expires_at IS NULL OR credentials_expires_at > $9)
 `
 
 type CompleteMetaDatasetSetupParams struct {
@@ -146,6 +117,7 @@ type CompleteMetaDatasetSetupParams struct {
 	MetaAdAccountCurrency pgtype.Text        `json:"meta_ad_account_currency"`
 	MetaAdAccountTimezone pgtype.Text        `json:"meta_ad_account_timezone"`
 	MetaDatasetID         pgtype.Text        `json:"meta_dataset_id"`
+	ExternalAccountID     pgtype.Text        `json:"external_account_id"`
 	AtTime                pgtype.Timestamptz `json:"at_time"`
 }
 
@@ -158,6 +130,7 @@ func (q *Queries) CompleteMetaDatasetSetup(ctx context.Context, arg CompleteMeta
 		arg.MetaAdAccountCurrency,
 		arg.MetaAdAccountTimezone,
 		arg.MetaDatasetID,
+		arg.ExternalAccountID,
 		arg.AtTime,
 	)
 	if err != nil {
@@ -166,8 +139,35 @@ func (q *Queries) CompleteMetaDatasetSetup(ctx context.Context, arg CompleteMeta
 	return result.RowsAffected(), nil
 }
 
+const getMetaDeliveryTarget = `-- name: GetMetaDeliveryTarget :one
+SELECT credential_generation, external_account_id, meta_ad_account_id, meta_dataset_id
+FROM provider_connections
+WHERE tenant_id = $1 AND provider = 'meta' AND status IN ('connected', 'needs_reauthorization')
+    AND external_account_id IS NOT NULL AND meta_ad_account_id IS NOT NULL
+    AND meta_dataset_id IS NOT NULL
+`
+
+type GetMetaDeliveryTargetRow struct {
+	CredentialGeneration uuid.UUID   `json:"credential_generation"`
+	ExternalAccountID    pgtype.Text `json:"external_account_id"`
+	MetaAdAccountID      pgtype.Text `json:"meta_ad_account_id"`
+	MetaDatasetID        pgtype.Text `json:"meta_dataset_id"`
+}
+
+func (q *Queries) GetMetaDeliveryTarget(ctx context.Context, tenantID uuid.UUID) (GetMetaDeliveryTargetRow, error) {
+	row := q.db.QueryRow(ctx, getMetaDeliveryTarget, tenantID)
+	var i GetMetaDeliveryTargetRow
+	err := row.Scan(
+		&i.CredentialGeneration,
+		&i.ExternalAccountID,
+		&i.MetaAdAccountID,
+		&i.MetaDatasetID,
+	)
+	return i, err
+}
+
 const getMetaSetup = `-- name: GetMetaSetup :one
-SELECT meta_ad_account_id, meta_dataset_id, meta_setup_baseline_ids
+SELECT external_account_id, meta_ad_account_id, meta_dataset_id
 FROM provider_connections WHERE tenant_id = $1 AND provider = 'meta' AND credential_generation = $2
     AND status = 'connected' AND (credentials_expires_at IS NULL OR credentials_expires_at > $3)
 `
@@ -179,15 +179,15 @@ type GetMetaSetupParams struct {
 }
 
 type GetMetaSetupRow struct {
-	MetaAdAccountID      pgtype.Text `json:"meta_ad_account_id"`
-	MetaDatasetID        pgtype.Text `json:"meta_dataset_id"`
-	MetaSetupBaselineIds []string    `json:"meta_setup_baseline_ids"`
+	ExternalAccountID pgtype.Text `json:"external_account_id"`
+	MetaAdAccountID   pgtype.Text `json:"meta_ad_account_id"`
+	MetaDatasetID     pgtype.Text `json:"meta_dataset_id"`
 }
 
 func (q *Queries) GetMetaSetup(ctx context.Context, arg GetMetaSetupParams) (GetMetaSetupRow, error) {
 	row := q.db.QueryRow(ctx, getMetaSetup, arg.TenantID, arg.CredentialGeneration, arg.AtTime)
 	var i GetMetaSetupRow
-	err := row.Scan(&i.MetaAdAccountID, &i.MetaDatasetID, &i.MetaSetupBaselineIds)
+	err := row.Scan(&i.ExternalAccountID, &i.MetaAdAccountID, &i.MetaDatasetID)
 	return i, err
 }
 
@@ -210,9 +210,9 @@ func (q *Queries) InvalidateMetaConnection(ctx context.Context, arg InvalidateMe
 }
 
 const listConnectionMetadata = `-- name: ListConnectionMetadata :many
-SELECT provider, status, credentials_expires_at, credential_generation,
+SELECT provider, status, credentials_expires_at, credential_generation, meta_token_type,
     meta_ad_account_id, meta_ad_account_name, meta_ad_account_currency,
-    meta_ad_account_timezone, meta_dataset_id, meta_dataset_name, meta_setup_baseline_ids
+    meta_ad_account_timezone, meta_dataset_id, meta_dataset_name
 FROM provider_connections WHERE tenant_id = $1 ORDER BY provider
 `
 
@@ -221,13 +221,13 @@ type ListConnectionMetadataRow struct {
 	Status                string             `json:"status"`
 	CredentialsExpiresAt  pgtype.Timestamptz `json:"credentials_expires_at"`
 	CredentialGeneration  uuid.UUID          `json:"credential_generation"`
+	MetaTokenType         pgtype.Text        `json:"meta_token_type"`
 	MetaAdAccountID       pgtype.Text        `json:"meta_ad_account_id"`
 	MetaAdAccountName     pgtype.Text        `json:"meta_ad_account_name"`
 	MetaAdAccountCurrency pgtype.Text        `json:"meta_ad_account_currency"`
 	MetaAdAccountTimezone pgtype.Text        `json:"meta_ad_account_timezone"`
 	MetaDatasetID         pgtype.Text        `json:"meta_dataset_id"`
 	MetaDatasetName       pgtype.Text        `json:"meta_dataset_name"`
-	MetaSetupBaselineIds  []string           `json:"meta_setup_baseline_ids"`
 }
 
 func (q *Queries) ListConnectionMetadata(ctx context.Context, tenantID uuid.UUID) ([]ListConnectionMetadataRow, error) {
@@ -244,13 +244,13 @@ func (q *Queries) ListConnectionMetadata(ctx context.Context, tenantID uuid.UUID
 			&i.Status,
 			&i.CredentialsExpiresAt,
 			&i.CredentialGeneration,
+			&i.MetaTokenType,
 			&i.MetaAdAccountID,
 			&i.MetaAdAccountName,
 			&i.MetaAdAccountCurrency,
 			&i.MetaAdAccountTimezone,
 			&i.MetaDatasetID,
 			&i.MetaDatasetName,
-			&i.MetaSetupBaselineIds,
 		); err != nil {
 			return nil, err
 		}
@@ -260,6 +260,34 @@ func (q *Queries) ListConnectionMetadata(ctx context.Context, tenantID uuid.UUID
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockMetaDeliveryTarget = `-- name: LockMetaDeliveryTarget :one
+SELECT credential_generation, external_account_id, meta_ad_account_id, meta_dataset_id
+FROM provider_connections
+WHERE tenant_id = $1 AND provider = 'meta' AND status IN ('connected', 'needs_reauthorization')
+    AND external_account_id IS NOT NULL AND meta_ad_account_id IS NOT NULL
+    AND meta_dataset_id IS NOT NULL
+FOR UPDATE
+`
+
+type LockMetaDeliveryTargetRow struct {
+	CredentialGeneration uuid.UUID   `json:"credential_generation"`
+	ExternalAccountID    pgtype.Text `json:"external_account_id"`
+	MetaAdAccountID      pgtype.Text `json:"meta_ad_account_id"`
+	MetaDatasetID        pgtype.Text `json:"meta_dataset_id"`
+}
+
+func (q *Queries) LockMetaDeliveryTarget(ctx context.Context, tenantID uuid.UUID) (LockMetaDeliveryTargetRow, error) {
+	row := q.db.QueryRow(ctx, lockMetaDeliveryTarget, tenantID)
+	var i LockMetaDeliveryTargetRow
+	err := row.Scan(
+		&i.CredentialGeneration,
+		&i.ExternalAccountID,
+		&i.MetaAdAccountID,
+		&i.MetaDatasetID,
+	)
+	return i, err
 }
 
 const lockMetaOAuthAttempt = `-- name: LockMetaOAuthAttempt :one
@@ -283,11 +311,11 @@ func (q *Queries) LockMetaOAuthAttempt(ctx context.Context, arg LockMetaOAuthAtt
 }
 
 const replaceMetaOAuthAttempt = `-- name: ReplaceMetaOAuthAttempt :exec
-INSERT INTO meta_oauth_attempts (tenant_id, state_hash, browser_binding_hash, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO meta_oauth_attempts (tenant_id, state_hash, browser_binding_hash, created_at, expires_at, purpose)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (tenant_id) DO UPDATE SET state_hash = EXCLUDED.state_hash,
     browser_binding_hash = EXCLUDED.browser_binding_hash, created_at = EXCLUDED.created_at,
-    expires_at = EXCLUDED.expires_at, consumed_at = NULL
+    expires_at = EXCLUDED.expires_at, purpose = EXCLUDED.purpose, consumed_at = NULL
 `
 
 type ReplaceMetaOAuthAttemptParams struct {
@@ -296,6 +324,7 @@ type ReplaceMetaOAuthAttemptParams struct {
 	BrowserBindingHash []byte             `json:"browser_binding_hash"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	Purpose            string             `json:"purpose"`
 }
 
 func (q *Queries) ReplaceMetaOAuthAttempt(ctx context.Context, arg ReplaceMetaOAuthAttemptParams) error {
@@ -305,6 +334,7 @@ func (q *Queries) ReplaceMetaOAuthAttempt(ctx context.Context, arg ReplaceMetaOA
 		arg.BrowserBindingHash,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.Purpose,
 	)
 	return err
 }

@@ -27,6 +27,7 @@ type SaveProviderCredentials struct {
 	TenantID          uuid.UUID
 	Provider          Provider
 	ExternalAccountID *string
+	MetaTokenType     *string
 	Credential        any
 	ExpiresAt         *time.Time
 }
@@ -66,6 +67,7 @@ func (credentialService *ProviderCredentialService) Save(ctx context.Context, in
 	}
 	if err := credentialService.store.SaveConnected(ctx, input.TenantID, string(input.Provider), store.ProviderCredentialRecord{
 		ExternalAccountID: input.ExternalAccountID,
+		MetaTokenType:     input.MetaTokenType,
 		Sealed:            sealed,
 		ExpiresAt:         input.ExpiresAt,
 	}); err != nil {

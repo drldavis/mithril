@@ -71,7 +71,7 @@ Response `200`:
 
 Allowed values:
 
-- Provider `status`: `disconnected`, `selection_required`, `connected`, or `needs_reauthorization`. Square does not use `selection_required`.
+- Provider `status`: `disconnected`, `selection_required`, `delivery_authorization_required`, `connected`, or `needs_reauthorization`. Square does not use the two Meta setup statuses.
 - `sync_status` and `reporting_status`: `not_started`, `current`, `stale`, or `failed`.
 - Tracking `status`: `inactive` or `active`. `started_at` is null while inactive.
 
@@ -123,13 +123,15 @@ The frontend then reloads `GET /api/v1/connections`. OAuth codes, state, tokens,
 
 ### `POST /api/v1/connections/meta/authorize`
 
-Starts initial Meta authorization or reconnection.
+Starts Meta authorization. The default `setup` purpose requests a user token to create or recover the Flywheel dataset and provision the customer system user. Reconnection uses the same purpose.
 
 Request body:
 
 ```json
 {}
 ```
+
+An unknown purpose returns `400 invalid_request`.
 
 Response `200`:
 
@@ -157,7 +159,7 @@ Query parameters:
 /connections?provider=meta&result=authorized
 ```
 
-The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected and Flywheel has created and associated its dedicated dataset in the authorized Meta business. Kevin does not select or create a dataset. A failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
+The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected. Flywheel then finds or creates and associates a "Flywheel Purchases" dataset and provisions a customer system-user token through Meta's Business On Behalf Of API. If dataset setup succeeds but token provisioning fails, `delivery_authorization_required` means the frontend retries the saved selection without another Meta login. Reconnection remains available if the saved ad account is no longer accessible; a new grant clears that selection so another account can be chosen. When exactly one ad account is available, the frontend submits that account automatically and shows setup progress. It asks Kevin to choose only when multiple accounts are available. An already connected account does not trigger setup again. Kevin does not select or create a dataset. A callback failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
 
 ### `GET /api/v1/connections/meta/assets`
 
@@ -184,7 +186,7 @@ An empty array means authorization succeeded but no selectable ad account is ava
 
 ### `PUT /api/v1/connections/meta/selection`
 
-Selects the ad account used for reporting. The backend creates a dedicated "Flywheel Purchases" dataset in the authorized Meta business, associates it with this ad account for conversion delivery, and stores its ID. It does not select or modify Kevin's existing datasets. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry recovers the created dataset instead of creating a duplicate. Meta remains `selection_required` until setup succeeds.
+Selects the ad account used for reporting. The backend looks for a single dataset named "Flywheel Purchases" in the authorized Meta business, creates it only if none exists, associates it with this ad account for conversion delivery, and stores its ID. It does not select datasets with other names or ask Kevin to choose one. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry finds the dataset by name. Multiple name matches stop setup rather than choosing one. After dataset setup, Flywheel establishes or reuses the On Behalf Of relationship, mints a customer system-user token, assigns the selected ad account, verifies dataset access, and stores that token encrypted. A provisioning failure preserves the dataset and can be retried with the same request.
 
 Request body:
 

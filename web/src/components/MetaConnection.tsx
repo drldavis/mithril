@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Fetch } from "../api/MeApi";
 import type { ClerkSession } from "../auth/ClerkSession";
 
@@ -41,6 +41,7 @@ export function MetaConnection({
   const [accountID, setAccountID] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const setupInProgress = useRef(false);
 
   const request = useCallback(
     async (path: string, init?: RequestInit) => {
@@ -59,13 +60,38 @@ export function MetaConnection({
     [fetcher, session],
   );
 
+  const saveSelection = useCallback(
+    async (adAccountID: string) => {
+      const selected = Schema.decodeUnknownSync(Selection)(
+        await request("/api/v1/connections/meta/selection", {
+          method: "PUT",
+          body: JSON.stringify({ ad_account_id: adAccountID }),
+        }),
+      );
+      setConnection(selected);
+    },
+    [request],
+  );
+
   const load = useCallback(async () => {
+    if (setupInProgress.current) return;
+    setupInProgress.current = true;
+    setBusy(true);
     setError("");
+    let failureMessage =
+      "Meta connection is temporarily unavailable. Please try again.";
     try {
       const state = Schema.decodeUnknownSync(Connection)(
         await request("/api/v1/connections"),
       ).meta;
       setConnection(state);
+      if (
+        state.status === "delivery_authorization_required" &&
+        state.ad_account !== null
+      ) {
+        failureMessage = "Could not finish Meta setup. Please try again.";
+        await saveSelection(state.ad_account.id);
+      }
       if (state.status === "selection_required") {
         setAccountsLoaded(false);
         const assets = Schema.decodeUnknownSync(Assets)(
@@ -73,12 +99,23 @@ export function MetaConnection({
         );
         setAccounts(assets.ad_accounts);
         setAccountsLoaded(true);
-        setAccountID((current) => current || assets.ad_accounts[0]?.id || "");
+        setAccountID((current) =>
+          assets.ad_accounts.some((account) => account.id === current)
+            ? current
+            : assets.ad_accounts[0]?.id || "",
+        );
+        if (assets.ad_accounts.length === 1) {
+          failureMessage = "Could not finish Meta setup. Please try again.";
+          await saveSelection(assets.ad_accounts[0].id);
+        }
       }
     } catch {
-      setError("Meta connection is temporarily unavailable. Please try again.");
+      setError(failureMessage);
+    } finally {
+      setupInProgress.current = false;
+      setBusy(false);
     }
-  }, [request]);
+  }, [request, saveSelection]);
 
   useEffect(() => {
     const request = window.setTimeout(() => void load(), 0);
@@ -92,7 +129,7 @@ export function MetaConnection({
       const result = Schema.decodeUnknownSync(Authorization)(
         await request("/api/v1/connections/meta/authorize", {
           method: "POST",
-          body: "{}",
+          body: JSON.stringify({ purpose: "setup" }),
         }),
       );
       window.location.assign(result.authorization_url);
@@ -103,23 +140,28 @@ export function MetaConnection({
   };
 
   const select = async () => {
-    if (!accountID) return;
+    if (!accountID || setupInProgress.current) return;
+    setupInProgress.current = true;
     setBusy(true);
     setError("");
     try {
-      const selected = Schema.decodeUnknownSync(Selection)(
-        await request("/api/v1/connections/meta/selection", {
-          method: "PUT",
-          body: JSON.stringify({ ad_account_id: accountID }),
-        }),
-      );
-      setConnection(selected);
+      await saveSelection(accountID);
     } catch {
       setError("Could not finish Meta setup. Please try again.");
     } finally {
+      setupInProgress.current = false;
       setBusy(false);
     }
   };
+
+  const canAuthorize =
+    connection?.status === "disconnected" ||
+    connection?.status === "needs_reauthorization" ||
+    connection?.status === "selection_required" ||
+    connection?.status === "delivery_authorization_required" ||
+    connection?.status === "connected";
+  const authorizationLabel =
+    connection?.status === "disconnected" ? "Connect Meta" : "Reconnect Meta";
 
   return (
     <section className="connection-panel" aria-label="Meta connection">
@@ -133,20 +175,27 @@ export function MetaConnection({
       ) : null}
       {connection?.status === "selection_required" ? (
         <>
-          <p>
-            Choose the ad account for reporting. Flywheel will set up its own
-            Purchases dataset.
-          </p>
           {!accountsLoaded ? (
             <p>Loading ad accounts…</p>
           ) : accounts.length === 0 ? (
             <p>No ad accounts are available for this Meta business.</p>
+          ) : accounts.length === 1 ? (
+            <p role="status">
+              {busy
+                ? `Finishing Meta setup for ${accounts[0].name}…`
+                : `Meta setup for ${accounts[0].name} is not complete.`}
+            </p>
           ) : (
             <>
+              <p>
+                You granted access to multiple ad accounts. Choose which one to
+                use with Flywheel.
+              </p>
               <label htmlFor="meta-ad-account">Ad account</label>
               <select
                 id="meta-ad-account"
                 value={accountID}
+                disabled={busy}
                 onChange={(event) => setAccountID(event.target.value)}
               >
                 {accounts.map((account) => (
@@ -166,19 +215,21 @@ export function MetaConnection({
           )}
         </>
       ) : null}
-      {connection?.status === "disconnected" ||
-      connection?.status === "needs_reauthorization" ||
-      connection?.status === "connected" ? (
+      {connection?.status === "delivery_authorization_required" ? (
+        <p>
+          Flywheel Purchases is ready. Finishing Meta setup for conversion
+          delivery…
+        </p>
+      ) : null}
+      {canAuthorize ? (
         <button type="button" disabled={busy} onClick={() => void authorize()}>
-          {connection.status === "connected"
-            ? "Reconnect Meta"
-            : "Connect Meta"}
+          {authorizationLabel}
         </button>
       ) : null}
       {error ? (
         <p role="alert">
           {error}{" "}
-          <button type="button" onClick={() => void load()}>
+          <button type="button" disabled={busy} onClick={() => void load()}>
             Retry
           </button>
         </p>

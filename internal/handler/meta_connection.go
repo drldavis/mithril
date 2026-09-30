@@ -25,15 +25,20 @@ func NewMetaConnection(connectionService *service.MetaConnectionService, secureC
 
 func (h *MetaConnection) Authorize(c echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "no-store")
-	var body struct{}
+	var body struct {
+		Purpose string `json:"purpose"`
+	}
 	if err := decodeConnectionRequest(c, &body); err != nil {
 		return err
+	}
+	if body.Purpose != "" && body.Purpose != "setup" {
+		return echo.ErrBadRequest
 	}
 	identity, ok := service.RequestIdentityFromContext(c.Request().Context())
 	if !ok {
 		return echo.ErrInternalServerError
 	}
-	authorization, err := h.service.Authorize(c.Request().Context(), identity.TenantID)
+	authorization, err := h.service.Authorize(c.Request().Context(), identity.TenantID, body.Purpose)
 	if err != nil {
 		return err
 	}

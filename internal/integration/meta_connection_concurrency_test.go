@@ -80,7 +80,7 @@ func TestMetaOldRequestsCannotAffectReconnectedCredentials(t *testing.T) {
 			var blockOnce, releaseOnce sync.Once
 			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 			h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
-				if r.Header.Get("Authorization") == "Bearer synthetic-token-old" && strings.HasSuffix(r.URL.Path, "owned_ad_accounts") {
+				if r.Header.Get("Authorization") == "Bearer synthetic-token-extended-old" && strings.HasSuffix(r.URL.Path, "owned_ad_accounts") {
 					blockOnce.Do(func() { close(entered); <-release })
 					if operation == "invalid token" {
 						writeMetaJSON(w, map[string]any{"error": map[string]any{"code": 190}})
@@ -88,7 +88,7 @@ func TestMetaOldRequestsCannotAffectReconnectedCredentials(t *testing.T) {
 					}
 				}
 				if operation == "expires in flight" && r.URL.Path == "/v25.0/debug_token" {
-					data := validMetaInspection()
+					data := userMetaInspection()
 					data["expires_at"] = h.clock.unix.Load() + 1
 					writeMetaJSON(w, map[string]any{"data": data})
 					return true
@@ -209,7 +209,7 @@ func TestMetaDatabaseWaitCannotCommitExpiredOperation(t *testing.T) {
 				if r.URL.Path != "/v25.0/debug_token" || scenario == "callback attempt expiry" {
 					return false
 				}
-				data := validMetaInspection()
+				data := userMetaInspection()
 				data["expires_at"] = deadline
 				writeMetaJSON(w, map[string]any{"data": data})
 				return true
@@ -241,7 +241,7 @@ func TestMetaDatabaseWaitCannotCommitExpiredOperation(t *testing.T) {
 				requireMetaRedirect(t, response, false)
 			}
 			state := h.state()
-			expected := "connected"
+			expected := "delivery_authorization_required"
 			if scenario == "selection expiry" {
 				expected = "needs_reauthorization"
 			}
@@ -250,7 +250,7 @@ func TestMetaDatabaseWaitCannotCommitExpiredOperation(t *testing.T) {
 			}
 			if scenario != "selection expiry" {
 				h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
-					if r.URL.Path == "/v25.0/debug_token" && r.URL.Query().Get("input_token") != "synthetic-token-previous" {
+					if r.URL.Path == "/v25.0/debug_token" && r.URL.Query().Get("input_token") != "synthetic-token-extended-previous" {
 						t.Error("expired callback replaced credential")
 					}
 					return false
@@ -269,12 +269,12 @@ func TestMetaAssetReadCannotSucceedAfterDatabaseWaitPastExpiry(t *testing.T) {
 	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseNetwork) }) })
 	h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path == "/v25.0/debug_token" {
-			data := validMetaInspection()
+			data := userMetaInspection()
 			data["expires_at"] = deadline
 			writeMetaJSON(w, map[string]any{"data": data})
 			return true
 		}
-		if r.URL.Path == "/v25.0/999/client_ad_accounts" {
+		if r.URL.Path == "/v25.0/999/owned_ad_accounts" {
 			close(entered)
 			<-releaseNetwork
 		}

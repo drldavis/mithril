@@ -21,6 +21,7 @@ type Token struct {
 
 type Inspection struct {
 	Subject   string
+	Type      string
 	ExpiresAt *time.Time
 }
 
@@ -47,12 +48,32 @@ func (c *Client) ExchangeCode(ctx context.Context, code string, now time.Time) (
 	return result, nil
 }
 
+func (c *Client) ExtendUserToken(ctx context.Context, token string, now time.Time) (Token, error) {
+	var wire struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
+	}
+	err := c.post(ctx, "/oauth/access_token", url.Values{
+		"grant_type": {"fb_exchange_token"}, "client_id": {c.config.AppID},
+		"client_secret": {c.config.AppSecret}, "fb_exchange_token": {token},
+	}, "", &wire)
+	if err != nil {
+		return Token{}, err
+	}
+	if wire.AccessToken == "" || wire.ExpiresIn <= 0 || wire.ExpiresIn > 3153600000 {
+		return Token{}, ErrUnavailable
+	}
+	expiry := now.Add(time.Duration(wire.ExpiresIn) * time.Second)
+	return Token{AccessToken: wire.AccessToken, ExpiresAt: &expiry}, nil
+}
+
 func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, error) {
 	var wire struct {
 		Data *struct {
 			AppID         string          `json:"app_id"`
 			Valid         *bool           `json:"is_valid"`
 			Subject       string          `json:"user_id"`
+			Type          string          `json:"type"`
 			Scopes        []string        `json:"scopes"`
 			ExpiresAt     *int64          `json:"expires_at"`
 			DataExpiresAt json.RawMessage `json:"data_access_expires_at"`
@@ -69,7 +90,8 @@ func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, er
 	if !*data.Valid {
 		return Inspection{}, ErrAuthorization
 	}
-	if data.AppID != c.config.AppID || !ValidDatasetID(data.Subject) || data.Scopes == nil ||
+	if data.AppID != c.config.AppID || !ValidDatasetID(data.Subject) ||
+		(data.Type != "USER" && data.Type != "SYSTEM_USER") || data.Scopes == nil ||
 		data.ExpiresAt == nil || *data.ExpiresAt < 0 {
 		return Inspection{}, ErrUnavailable
 	}
@@ -77,7 +99,11 @@ func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, er
 	for _, scope := range data.Scopes {
 		scopes[scope] = true
 	}
-	for _, scope := range []string{"ads_read", "ads_management", "business_management", "pages_read_engagement", "pages_show_list"} {
+	requiredScopes := []string{"ads_management", "business_management"}
+	if data.Type == "SYSTEM_USER" {
+		requiredScopes = []string{"ads_read", "ads_management", "business_management"}
+	}
+	for _, scope := range requiredScopes {
 		if !scopes[scope] {
 			return Inspection{}, ErrAuthorization
 		}
@@ -88,22 +114,20 @@ func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, er
 			return Inspection{}, ErrUnavailable
 		}
 	}
-	return Inspection{Subject: data.Subject, ExpiresAt: EarlierExpiry(unixExpiry(data.ExpiresAt), unixExpiry(dataExpiry))}, nil
+	return Inspection{Subject: data.Subject, Type: data.Type, ExpiresAt: EarlierExpiry(unixExpiry(data.ExpiresAt), unixExpiry(dataExpiry))}, nil
 }
 
-func (c *Client) BusinessIdentity(ctx context.Context, token, subject string) (string, error) {
+func (c *Client) ValidateUserIdentity(ctx context.Context, token, subject string) error {
 	var wire struct {
-		ID         string `json:"id"`
-		BusinessID string `json:"client_business_id"`
+		ID string `json:"id"`
 	}
-	err := c.get(ctx, "/me", url.Values{"fields": {"id,client_business_id"}}, token, false, &wire)
-	if err != nil {
-		return "", err
+	if err := c.get(ctx, "/me", url.Values{"fields": {"id"}}, token, false, &wire); err != nil {
+		return err
 	}
-	if wire.ID != subject || !ValidDatasetID(wire.BusinessID) {
-		return "", ErrUnavailable
+	if wire.ID != subject {
+		return ErrUnavailable
 	}
-	return wire.BusinessID, nil
+	return nil
 }
 
 func unixExpiry(value *int64) *time.Time {

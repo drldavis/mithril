@@ -59,10 +59,10 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 	h.rebuild(true)
 	h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path == "/v25.0/debug_token" {
-			if r.URL.Query().Get("input_token") != "synthetic-token-first" {
+			if r.URL.Query().Get("input_token") != "synthetic-token-extended-first" {
 				t.Error("restart lost issued token")
 			}
-		} else if r.Header.Get("Authorization") != "Bearer synthetic-token-first" {
+		} else if r.Header.Get("Authorization") != "Bearer synthetic-token-extended-first" {
 			t.Error("restart used wrong token")
 		}
 		return false
@@ -81,10 +81,10 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 	for range 2 {
 		response := h.request("PUT", metaBase+"/selection", metaSelectionBody)
 		requireMetaStatus(t, response, 200)
-		requireMetaJSON(t, response.Body.String(), `{"status":"connected","ad_account":{"id":"act_123","name":"Pineapple Ads","currency":"USD","timezone":"America/Denver"},"dataset":{"id":"888","name":"Flywheel Purchases"}}`)
+		requireMetaJSON(t, response.Body.String(), `{"status":"delivery_authorization_required","ad_account":{"id":"act_123","name":"Pineapple Ads","currency":"USD","timezone":"America/Denver"},"dataset":{"id":"888","name":"Flywheel Purchases"}}`)
 	}
 	selected := h.state()
-	if selected.Meta.Status != "connected" || selected.Meta.AdAccount.Name != "Pineapple Ads" || selected.Meta.Dataset.ID != "888" {
+	if selected.Meta.Status != "delivery_authorization_required" || selected.Meta.AdAccount.Name != "Pineapple Ads" || selected.Meta.Dataset.ID != "888" {
 		t.Fatalf("selection: %+v", selected.Meta)
 	}
 	for _, body := range []string{`{"ad_account_id":"act_999"}`} {
@@ -105,21 +105,81 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 		t.Fatal("changed selection not durable")
 	}
 	reconnect := h.authorize()
-	if h.state().Meta.Status != "connected" {
+	if h.state().Meta.Status != "delivery_authorization_required" {
 		t.Fatal("initiation damaged connection")
 	}
 	requireMetaRedirect(t, h.requestWithToken("GET", "/oauth/meta/callback?state="+reconnect.state+"&error=access_denied", "", "", reconnect.cookie), false)
 	if h.state().Meta.AdAccount.ID != "act_124" {
 		t.Fatal("failed reconnect changed pair")
 	}
-	h.connect("replacement")
-	if got := h.state(); got.Meta.Status != "connected" || got.Meta.AdAccount == nil || got.Meta.Dataset == nil {
+	h.connect("user-replacement")
+	if got := h.state(); got.Meta.Status != "delivery_authorization_required" || got.Meta.AdAccount == nil || got.Meta.Dataset == nil {
 		t.Fatalf("reconnect state: %+v", got.Meta)
 	}
-	for _, secret := range []string{"synthetic-meta-secret", "synthetic-token-first", "synthetic-token-replacement", attempt.state, attempt.cookie.Value} {
+	for _, secret := range []string{"synthetic-meta-secret", "synthetic-token-extended-first", "synthetic-token-user-replacement", attempt.state, attempt.cookie.Value} {
 		if strings.Contains(h.logs.text(), secret) || strings.Contains(response.Body.String(), secret) {
 			t.Fatal("sensitive value leaked")
 		}
+	}
+}
+
+func TestMetaUserTokenSetsUpDatasetThroughHTTP(t *testing.T) {
+	h := newMetaHarness(t, migratedPostgres(t))
+	h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/v25.0/oauth/access_token":
+			if r.Method == http.MethodPost {
+				_ = r.ParseForm()
+				if r.Form.Get("grant_type") != "fb_exchange_token" || !strings.HasPrefix(r.Form.Get("fb_exchange_token"), "synthetic-token-user") {
+					t.Error("incorrect long-lived user token exchange")
+				}
+				writeMetaJSON(w, map[string]any{"access_token": "synthetic-long-user-token", "expires_in": 5184000})
+				return true
+			}
+		case "/v25.0/debug_token":
+			data := validMetaInspection()
+			data["type"] = "USER"
+			writeMetaJSON(w, map[string]any{"data": data})
+			return true
+		case "/v25.0/me":
+			if r.URL.Query().Get("fields") != "id" {
+				t.Error("user token requested system-user-only business field")
+			}
+			writeMetaJSON(w, map[string]any{"id": "789"})
+			return true
+		case "/v25.0/me/businesses":
+			writeMetaJSON(w, map[string]any{"data": []any{
+				map[string]any{"id": "111"}, map[string]any{"id": "999"}, map[string]any{"id": "222"},
+			}})
+			return true
+		case "/v25.0/111/owned_ad_accounts", "/v25.0/222/owned_ad_accounts":
+			writeMetaJSON(w, map[string]any{"data": []any{}})
+			return true
+		case "/v25.0/999/owned_ad_accounts":
+			if r.Header.Get("Authorization") != "Bearer synthetic-long-user-token" {
+				t.Error("setup did not use stored long-lived user token")
+			}
+		}
+		return false
+	})
+	requireMetaRedirect(t, h.callback(h.authorize(), "user"), true)
+	if h.state().Meta.Status != "selection_required" {
+		t.Fatal("user login did not advance to selection")
+	}
+	h.rebuild(true)
+	requireMetaStatus(t, h.request("GET", metaBase+"/assets", ""), 200)
+	requireMetaStatus(t, h.request("PUT", metaBase+"/selection", metaSelectionBody), 200)
+	state := h.state()
+	if state.Meta.Status != "delivery_authorization_required" || state.Meta.Dataset == nil || state.Meta.Dataset.ID != "888" || h.boundary.createCount() != 1 {
+		t.Fatalf("user-token setup: %+v, dataset creates = %d", state.Meta, h.boundary.createCount())
+	}
+	requireMetaRedirect(t, h.callback(h.authorize(), "user-again"), true)
+	if h.state().Meta.Status != "delivery_authorization_required" {
+		t.Fatal("reconnection lost saved dataset selection")
+	}
+	requireMetaStatus(t, h.request("PUT", metaBase+"/selection", metaSelectionBody), 200)
+	if h.state().Meta.Dataset.ID != "888" || h.boundary.createCount() != 1 {
+		t.Fatal("user reconnection created another dataset")
 	}
 }
 
@@ -187,7 +247,7 @@ func TestMetaCallbackFailuresAndInputValidation(t *testing.T) {
 
 func TestMetaTokenValidationAndMaintenance(t *testing.T) {
 	pool := migratedPostgres(t)
-	for _, scenario := range []string{"wrong app", "missing scopes", "invalid", "missing expiry", "malformed expiry", "negative expiry", "null data expiry", "bad data expiry", "no business", "wrong subject", "bad exchange", "outage"} {
+	for _, scenario := range []string{"wrong app", "missing scopes", "invalid", "missing expiry", "malformed expiry", "negative expiry", "null data expiry", "bad data expiry", "wrong subject", "bad exchange", "outage"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := newMetaHarness(t, pool)
 			h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
@@ -199,22 +259,14 @@ func TestMetaTokenValidationAndMaintenance(t *testing.T) {
 					http.Error(w, "secret-provider-error", 503)
 					return true
 				}
-				if r.URL.Path == "/v25.0/me" && (scenario == "no business" || scenario == "wrong subject") {
-					id := "789"
-					if scenario == "wrong subject" {
-						id = "999"
-					}
-					business := "999"
-					if scenario == "no business" {
-						business = ""
-					}
-					writeMetaJSON(w, map[string]any{"id": id, "client_business_id": business})
+				if r.URL.Path == "/v25.0/me" && scenario == "wrong subject" {
+					writeMetaJSON(w, map[string]any{"id": "999"})
 					return true
 				}
 				if r.URL.Path != "/v25.0/debug_token" {
 					return false
 				}
-				data := validMetaInspection()
+				data := userMetaInspection()
 				switch scenario {
 				case "wrong app":
 					data["app_id"] = "000"
@@ -251,7 +303,7 @@ func TestMetaTokenValidationAndMaintenance(t *testing.T) {
 			if r.URL.Path != "/v25.0/debug_token" {
 				return false
 			}
-			data := validMetaInspection()
+			data := userMetaInspection()
 			data["expires_at"] = h.clock.unix.Load() + 3600
 			data["data_access_expires_at"] = h.clock.unix.Load() + 60
 			writeMetaJSON(w, map[string]any{"data": data})
@@ -273,14 +325,16 @@ func TestMetaTokenValidationAndMaintenance(t *testing.T) {
 		if h.state().Meta.Dataset == nil {
 			t.Fatal("expiry discarded snapshot")
 		}
-		h.connect("restored")
-		if h.state().Meta.Status != "connected" {
+		h.connect("user-restored")
+		if h.state().Meta.Status != "delivery_authorization_required" {
 			t.Fatal("reconnection did not recover")
 		}
 	})
 	for _, scenario := range []string{"invalid token", "scope loss", "resource invalid", "inventory denied", "asset denied", "asset permission range", "app auth", "throttle", "server", "malformed", "transport"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := newMetaHarness(t, pool)
+			h.onBehalfOf = true
+			h.rebuild(true)
 			h.connect("maintenance")
 			requireMetaStatus(t, h.request("PUT", metaBase+"/selection", metaSelectionBody), 200)
 			h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
@@ -450,11 +504,11 @@ func TestMetaUnavailableConfigurationAndPersistenceFailures(t *testing.T) {
 	requireMetaStatus(t, h.request("PUT", metaBase+"/selection", metaSelectionBody), 200)
 	attempt := h.authorize()
 	restore := failMetaDatabaseWrites(t, h.pool)
-	requireMetaRedirect(t, h.callback(attempt, "write-failure"), false)
+	requireMetaRedirect(t, h.callback(attempt, "delivery-write-failure"), false)
 	requireMetaError(t, h.request("PUT", metaBase+"/selection", `{"ad_account_id":"act_124"}`), 503, "service_unavailable")
 	restore()
 	h.rebuild(true)
-	if state := h.state(); state.Meta.Status != "connected" || state.Meta.Dataset.ID != "888" {
+	if state := h.state(); state.Meta.Status != "delivery_authorization_required" || state.Meta.Dataset.ID != "888" {
 		t.Fatalf("write failure lost prior state: %+v", state.Meta)
 	}
 	requireMetaRedirect(t, h.callback(attempt, "retry"), false)
@@ -464,7 +518,7 @@ func TestMetaUnavailableConfigurationAndPersistenceFailures(t *testing.T) {
 	swappedCookie.Value = otherTenantAttempt.cookie.Value
 	requireMetaRedirect(t, h.requestWithToken("GET", "/oauth/meta/callback?state="+firstTenantAttempt.state+"&code=x", "", "", &swappedCookie), false)
 	requireMetaRedirect(t, h.callback(otherTenantAttempt, "other-tenant"), true)
-	if h.state().Meta.Status != "connected" {
+	if h.state().Meta.Status != "delivery_authorization_required" {
 		t.Fatal("other tenant callback changed this tenant")
 	}
 	// The browser binding is independent of both Clerk identity and OAuth state.
@@ -472,7 +526,7 @@ func TestMetaUnavailableConfigurationAndPersistenceFailures(t *testing.T) {
 	wrong := *otherAttempt.cookie
 	wrong.Value = url.QueryEscape("another browser")
 	requireMetaRedirect(t, h.requestWithToken("GET", "/oauth/meta/callback?state="+otherAttempt.state+"&code=x", "", h.otherToken, &wrong), false)
-	requireMetaRedirect(t, h.callback(otherAttempt, "proper-browser"), true)
+	requireMetaRedirect(t, h.callback(otherAttempt, "user-proper-browser"), true)
 }
 
 func TestMetaApplicationAssemblyRegistersRoutes(t *testing.T) {

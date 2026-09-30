@@ -35,6 +35,8 @@ export default defineRailway(() => {
       META_APP_ID: preserve(),
       META_APP_SECRET: preserve(),
       META_LOGIN_CONFIG_ID: preserve(),
+      META_PARTNER_BUSINESS_ID: preserve(),
+      META_PARTNER_SYSTEM_USER_TOKEN: preserve(),
       META_REDIRECT_URI: preserve(),
       VITE_CLERK_PUBLISHABLE_KEY: preserve(),
     },

@@ -75,23 +75,27 @@ The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving
 
 ## Meta connection setup
 
-The backend supports Facebook Login for Business with a business integration
-system user (BISU) token. Set all four server variables together:
-`META_APP_ID`, `META_APP_SECRET`, `META_LOGIN_CONFIG_ID`, and
-`META_REDIRECT_URI`. Leaving all four empty disables live Meta operations with a
-safe 503 response; stored connection state remains readable. Partial or invalid
-configuration prevents startup. Railway preserves these externally managed values;
-the infrastructure definition does not supply secrets or configure the Meta app.
+The backend uses a user-token Facebook Login for Business configuration and
+Meta's Business On Behalf Of API. Set `META_APP_ID`, `META_APP_SECRET`,
+`META_LOGIN_CONFIG_ID`, `META_PARTNER_BUSINESS_ID` (the portfolio that owns the
+app), `META_PARTNER_SYSTEM_USER_TOKEN` (an admin system-user token from that
+portfolio), and `META_REDIRECT_URI` together. Store the token in a secret manager
+or the ignored `.env.local` for development; never commit it. Leaving all values
+empty disables live Meta operations with a safe 503 response; stored state remains
+readable. Partial or invalid configuration prevents startup.
 
-Create a Facebook Login for Business configuration that issues BISU tokens and
-grants `ads_read`, `business_management`, `pages_read_engagement`, and
-`pages_show_list`. Configure the operator and client business portfolios, delegated
-ad account/dataset access, allowed redirect, applicable Business/Tech Provider
-verification and App Review, and privacy/data-deletion URLs. Refer to
-[Meta's business login documentation](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business)
-and [integration template](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business/conversions-api-integration-template/).
-Permission/access tiers must be confirmed in the actual app dashboard before
-production use. The backend pins Graph API and the login dialog to `v25.0`.
+The customer grants a user token once. Flywheel uses it to find or create the
+"Flywheel Purchases" dataset, associate it with the selected ad account, establish
+the On Behalf Of relationship, and assign that ad account to the customer system user.
+Flywheel verifies that the customer system user can read the dataset.
+Flywheel stores the customer system-user token in the encrypted credential service
+for delivery and reporting. If provisioning fails, the saved dataset is retained
+and selection can be retried without another customer login. The user-token
+configuration needs `business_management` and `ads_management`; the partner admin
+token needs `business_management`, `ads_management`, and `ads_read`. Confirm app
+access tiers and review requirements in the Meta dashboard. See
+[Meta's Business On Behalf Of guide](https://developers.facebook.com/docs/marketing-api/business-manager/guides/on-behalf-of/).
+The backend pins Graph API and the login dialog to `v25.0`.
 
 The callback must be exactly `/oauth/meta/callback` on the configured HTTPS origin,
 with no query string or fragment. Development also accepts HTTP on loopback
@@ -100,18 +104,18 @@ backend port for local OAuth: the Vite proxy does not forward this callback.
 Initiation and callback must share the browser's cookie host. The final redirect
 is the fixed `/connections` route on that backend origin.
 
-Run migrations before starting the backend. Migration `000003` stores hashed,
-single-use, browser-bound OAuth attempts and adds selection metadata to existing
-provider connections. Tokens use the foundation's encrypted credential service.
-Successful reconnection clears the prior asset pair and requires selection again;
-failed reconnection preserves the previous usable connection. Selection requires
-an accessible dataset already linked to the selected ad account; no assets are
-created or linked by this integration.
+Run migrations before starting the backend. Migration `000003` adds OAuth
+attempts and selection metadata; `000005` retains the old setup column while a
+previous release may still be serving; `000006` records the OAuth purpose and
+token type. Tokens use the foundation's encrypted credential service. Setup
+requests for the same Meta business are serialized. Retries reuse the saved
+dataset or recover one by name. Reconnection preserves the selected account
+and dataset.
 
 Connection reads report locally known expiry and the last observed authorization
 state. Asset operations inspect the token, detect revocation or missing grants,
 and mark the connection as needing reauthorization. There is no refresh-token
-grant or background renewal process. BISU tokens can have no scheduled expiry but
+grant or background renewal process. System-user tokens can have no scheduled expiry but
 are still revocable. The client business can remove authorization in Meta Business
 Settings under Connected apps; reconnect through the website to restore access.
 

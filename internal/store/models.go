@@ -16,6 +16,7 @@ type MetaOauthAttempt struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
 	ConsumedAt         pgtype.Timestamptz `json:"consumed_at"`
+	Purpose            string             `json:"purpose"`
 }
 
 type ProviderConnection struct {
@@ -38,6 +39,7 @@ type ProviderConnection struct {
 	MetaDatasetID         pgtype.Text        `json:"meta_dataset_id"`
 	MetaDatasetName       pgtype.Text        `json:"meta_dataset_name"`
 	MetaSetupBaselineIds  []string           `json:"meta_setup_baseline_ids"`
+	MetaTokenType         pgtype.Text        `json:"meta_token_type"`
 }
 
 type Tenant struct {

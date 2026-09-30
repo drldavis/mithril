@@ -17,7 +17,9 @@ func addMetaRoutes(routes *httpapi.ProtectedRoutes, settings config.Meta, pool *
 	var client *meta.Client
 	if settings.Configured() {
 		client = meta.NewClient(meta.Config{AppID: settings.AppID, AppSecret: settings.AppSecret,
-			LoginConfigID: settings.LoginConfigID, RedirectURI: settings.RedirectURI})
+			LoginConfigID:     settings.LoginConfigID,
+			PartnerBusinessID: settings.PartnerBusinessID, PartnerSystemUserToken: settings.PartnerSystemUserToken,
+			RedirectURI: settings.RedirectURI})
 	}
 	connections := store.NewMetaConnectionStore(pool)
 	routes.Connections = handler.NewConnections(service.NewConnectionService(connections, time.Now))

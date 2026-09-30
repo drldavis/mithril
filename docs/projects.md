@@ -86,9 +86,9 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 
 **Scope**
 
-- Own Connect Meta, ad account selection, dedicated Flywheel dataset creation and association in Kevin's Meta business, credential maintenance, and reconnection. Never select or modify an existing non-Flywheel dataset.
+- Own Connect Meta, ad account selection, Flywheel dataset lookup or creation and association in Kevin's Meta business, credential maintenance, and reconnection. Reuse a single existing "Flywheel Purchases" dataset by name; never select a dataset with another name.
 - Persist the Flywheel dataset ID and reuse it on retries and reconnection so repeated setup does not create another dataset.
-- Establish the access required for both CAPI delivery and Insights reporting, including any provider setup requirements.
+- Use a user-token grant for dataset setup and Meta's Business On Behalf Of API to provision a customer system-user token for ongoing CAPI delivery and Insights reporting without a second login. Preserve the dataset and selection if provisioning fails.
 - Translate eligible Square payments into Purchase events.
 - Normalize and hash identifiers according to the selected integration's requirements.
 - Own stable conversion IDs, delivery attempts, retries, and acceptance status.
@@ -96,7 +96,7 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 
 **Acceptance criteria**
 
-- Kevin can authorize access himself and select the intended ad account when needed. Flywheel creates and connects its dedicated dataset without asking him to create or select one.
+- Kevin can complete one Meta grant and select the intended ad account when needed. Flywheel finds or creates and connects its "Flywheel Purchases" dataset, then provisions ongoing system-user access without another login. Failed provisioning can be retried without creating another dataset.
 - A controlled payment appears in Meta's test events with the expected value, currency, identifiers, and timestamp.
 - A $100 deposit and $200 balance produce separate events totaling $300.
 - Reprocessing the same payment does not create a second logical conversion; retries retain its event ID.
@@ -187,7 +187,7 @@ Refund ingestion and local net-payment accounting are deferred as described in [
 
 - One business, one website hosted on Railway.
 - Kevin authorizes Square and Meta himself.
-- Flywheel creates one dedicated dataset in Kevin's Meta business after Meta authorization and ad account selection, then reuses it on reconnection. Kevin does not create or select a dataset.
+- Flywheel finds or creates one "Flywheel Purchases" dataset in Kevin's Meta business after Meta authorization and ad account selection, then reuses it on reconnection. Kevin does not create or select a dataset.
 - One Purchase event per eligible completed payment, including separate deposit and balance events.
 - Sent means accepted by Meta; acceptance does not establish attribution.
 - Meta performs attribution; reporting is account-level for the MVP.

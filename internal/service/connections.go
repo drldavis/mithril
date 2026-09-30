@@ -73,6 +73,8 @@ func (s *ConnectionService) Get(ctx context.Context, tenant uuid.UUID) (Connecti
 			result.Meta.Status = "needs_reauthorization"
 		} else if row.Selection == nil {
 			result.Meta.Status = "selection_required"
+		} else if row.MetaTokenType == "USER" {
+			result.Meta.Status = "delivery_authorization_required"
 		}
 		if selected := row.Selection; selected != nil {
 			result.Meta.AdAccount = &meta.AdAccount{ID: selected.AdAccountID, Name: selected.AdAccountName, Currency: selected.Currency, Timezone: selected.Timezone}

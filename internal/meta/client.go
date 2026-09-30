@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,10 +17,12 @@ import (
 const graphVersion = "v25.0"
 
 type Config struct {
-	AppID         string
-	AppSecret     string
-	LoginConfigID string
-	RedirectURI   string
+	AppID                  string
+	AppSecret              string
+	LoginConfigID          string
+	PartnerBusinessID      string
+	PartnerSystemUserToken string
+	RedirectURI            string
 }
 
 type Client struct {
@@ -91,6 +94,7 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 	var envelope struct {
 		Error *struct {
 			Code      int  `json:"code"`
+			Subcode   int  `json:"error_subcode"`
 			Transient bool `json:"is_transient"`
 		} `json:"error"`
 	}
@@ -98,7 +102,10 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 		return ErrUnavailable
 	}
 	if envelope.Error != nil {
-		return graphError(response.StatusCode, envelope.Error.Code, envelope.Error.Transient, appAuthenticated)
+		slog.WarnContext(ctx, "Meta API rejected request", "http_status", response.StatusCode,
+			"meta_code", envelope.Error.Code, "meta_subcode", envelope.Error.Subcode,
+			"method", method, "endpoint", path[strings.LastIndex(path, "/")+1:])
+		return graphError(response.StatusCode, envelope.Error.Code, envelope.Error.Subcode, envelope.Error.Transient, appAuthenticated)
 	}
 	if response.StatusCode != http.StatusOK || string(body) == "null" {
 		return ErrUnavailable

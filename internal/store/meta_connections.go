@@ -13,6 +13,7 @@ import (
 var ErrMetaOperationStale = errors.New("Meta operation is no longer current")
 
 type MetaSelection struct {
+	BusinessID    string
 	AdAccountID   string
 	AdAccountName string
 	Currency      string
@@ -22,16 +23,24 @@ type MetaSelection struct {
 }
 
 type ConnectionMetadata struct {
-	Provider  string
-	Status    string
-	ExpiresAt *time.Time
-	Selection *MetaSelection
+	Provider      string
+	Status        string
+	ExpiresAt     *time.Time
+	MetaTokenType string
+	Selection     *MetaSelection
+}
+
+type MetaDeliveryTarget struct {
+	Generation  uuid.UUID
+	BusinessID  string
+	AdAccountID string
+	DatasetID   string
 }
 
 type MetaSetup struct {
+	BusinessID  string
 	AdAccountID string
 	DatasetID   string
-	BaselineIDs []string
 }
 
 type MetaConnectionStore struct {
@@ -39,22 +48,27 @@ type MetaConnectionStore struct {
 	queries *Queries
 }
 
+type MetaDatasetSetup struct {
+	queries *Queries
+}
+
 func NewMetaConnectionStore(pool *pgxpool.Pool) *MetaConnectionStore {
 	return &MetaConnectionStore{pool: pool, queries: New(pool)}
 }
 
-func (s *MetaConnectionStore) ReplaceAttempt(ctx context.Context, tenant uuid.UUID, stateHash, bindingHash []byte, now, expiry time.Time) error {
+func (s *MetaConnectionStore) ReplaceAttempt(ctx context.Context, tenant uuid.UUID, stateHash, bindingHash []byte, now, expiry time.Time, purpose string) error {
 	return s.queries.ReplaceMetaOAuthAttempt(ctx, ReplaceMetaOAuthAttemptParams{
 		TenantID: tenant, StateHash: stateHash, BrowserBindingHash: bindingHash,
 		CreatedAt: nullableTimestamp(&now), ExpiresAt: nullableTimestamp(&expiry),
+		Purpose: purpose,
 	})
 }
 
-func (s *MetaConnectionStore) ClaimAttempt(ctx context.Context, stateHash, bindingHash []byte, now time.Time) (uuid.UUID, error) {
-	tenant, err := s.queries.ClaimMetaOAuthAttempt(ctx, ClaimMetaOAuthAttemptParams{
+func (s *MetaConnectionStore) ClaimAttempt(ctx context.Context, stateHash, bindingHash []byte, now time.Time) (uuid.UUID, string, error) {
+	row, err := s.queries.ClaimMetaOAuthAttempt(ctx, ClaimMetaOAuthAttemptParams{
 		StateHash: stateHash, BrowserBindingHash: bindingHash, AtTime: nullableTimestamp(&now),
 	})
-	return tenant, staleIfMissing(err)
+	return row.TenantID, row.Purpose, staleIfMissing(err)
 }
 
 func (s *MetaConnectionStore) CompleteAuthorization(ctx context.Context, tenant uuid.UUID, stateHash []byte, now func() time.Time, save func(*ProviderConnectionStore) error) error {
@@ -84,6 +98,42 @@ func (s *MetaConnectionStore) CompleteAuthorization(ctx context.Context, tenant 
 	return tx.Commit(ctx)
 }
 
+func (s *MetaConnectionStore) PromoteDelivery(ctx context.Context, tenant uuid.UUID, required MetaDeliveryTarget, now func() time.Time, save func(*ProviderConnectionStore) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	queries := s.queries.WithTx(tx)
+	row, err := queries.LockMetaDeliveryTarget(ctx, tenant)
+	if err != nil {
+		return staleIfMissing(err)
+	}
+	if row.CredentialGeneration != required.Generation || row.ExternalAccountID.String != required.BusinessID ||
+		row.MetaAdAccountID.String != required.AdAccountID || row.MetaDatasetID.String != required.DatasetID {
+		return ErrMetaOperationStale
+	}
+	checkedAt := now()
+	if _, err := queries.CheckMetaGeneration(ctx, CheckMetaGenerationParams{
+		TenantID: tenant, CredentialGeneration: required.Generation, AtTime: nullableTimestamp(&checkedAt),
+	}); err != nil {
+		return staleIfMissing(err)
+	}
+	if err = save(&ProviderConnectionStore{queries: queries}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *MetaConnectionStore) GetDeliveryTarget(ctx context.Context, tenant uuid.UUID) (MetaDeliveryTarget, error) {
+	row, err := s.queries.GetMetaDeliveryTarget(ctx, tenant)
+	if err != nil {
+		return MetaDeliveryTarget{}, staleIfMissing(err)
+	}
+	return MetaDeliveryTarget{Generation: row.CredentialGeneration, BusinessID: row.ExternalAccountID.String,
+		AdAccountID: row.MetaAdAccountID.String, DatasetID: row.MetaDatasetID.String}, nil
+}
+
 func (s *MetaConnectionStore) ListMetadata(ctx context.Context, tenant uuid.UUID) ([]ConnectionMetadata, error) {
 	rows, err := s.queries.ListConnectionMetadata(ctx, tenant)
 	if err != nil {
@@ -91,7 +141,7 @@ func (s *MetaConnectionStore) ListMetadata(ctx context.Context, tenant uuid.UUID
 	}
 	result := make([]ConnectionMetadata, 0, len(rows))
 	for _, row := range rows {
-		item := ConnectionMetadata{Provider: row.Provider, Status: row.Status, ExpiresAt: timestampPointer(row.CredentialsExpiresAt)}
+		item := ConnectionMetadata{Provider: row.Provider, Status: row.Status, ExpiresAt: timestampPointer(row.CredentialsExpiresAt), MetaTokenType: row.MetaTokenType.String}
 		if row.MetaAdAccountID.Valid && row.MetaDatasetID.Valid {
 			item.Selection = &MetaSelection{AdAccountID: row.MetaAdAccountID.String, AdAccountName: row.MetaAdAccountName.String,
 				Currency: row.MetaAdAccountCurrency.String, Timezone: row.MetaAdAccountTimezone.String,
@@ -102,45 +152,47 @@ func (s *MetaConnectionStore) ListMetadata(ctx context.Context, tenant uuid.UUID
 	return result, nil
 }
 
-func (s *MetaConnectionStore) GetSetup(ctx context.Context, tenant, generation uuid.UUID, now func() time.Time) (MetaSetup, error) {
-	checkedAt := now()
-	row, err := s.queries.GetMetaSetup(ctx, GetMetaSetupParams{TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&checkedAt)})
-	if err != nil {
-		return MetaSetup{}, staleIfMissing(err)
-	}
-	return MetaSetup{AdAccountID: row.MetaAdAccountID.String, DatasetID: row.MetaDatasetID.String, BaselineIDs: row.MetaSetupBaselineIds}, nil
-}
-
-func (s *MetaConnectionStore) BeginSetup(ctx context.Context, tenant, generation uuid.UUID, selection MetaSelection, baseline []string, now func() time.Time) (bool, error) {
-	checkedAt := now()
-	count, err := s.queries.BeginMetaDatasetSetup(ctx, BeginMetaDatasetSetupParams{
-		TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&checkedAt),
-		MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
-		MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
-		MetaSetupBaselineIds: baseline,
-	})
-	return count == 1, err
-}
-
-func (s *MetaConnectionStore) SaveSelection(ctx context.Context, tenant, generation uuid.UUID, selection MetaSelection, finishDatasetSetup bool, now func() time.Time) error {
+// WithDatasetSetupLock serializes lookup, external creation, and selection by Meta business.
+func (s *MetaConnectionStore) WithDatasetSetupLock(ctx context.Context, businessID string, run func(*MetaDatasetSetup) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	queries := s.queries.WithTx(tx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, "flywheel-meta-dataset:"+businessID); err != nil {
+		return err
+	}
+	if err := run(&MetaDatasetSetup{queries: s.queries.WithTx(tx)}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *MetaDatasetSetup) Get(ctx context.Context, tenant, generation uuid.UUID, now func() time.Time) (MetaSetup, error) {
+	checkedAt := now()
+	row, err := s.queries.GetMetaSetup(ctx, GetMetaSetupParams{TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&checkedAt)})
+	if err != nil {
+		return MetaSetup{}, staleIfMissing(err)
+	}
+	return MetaSetup{BusinessID: row.ExternalAccountID.String, AdAccountID: row.MetaAdAccountID.String, DatasetID: row.MetaDatasetID.String}, nil
+}
+
+func (s *MetaDatasetSetup) Save(ctx context.Context, tenant, generation uuid.UUID, selection MetaSelection, finishDatasetSetup bool, now func() time.Time) error {
 	startedAt := now()
 	var count int64
+	var err error
 	if finishDatasetSetup {
-		count, err = queries.CompleteMetaDatasetSetup(ctx, CompleteMetaDatasetSetupParams{
+		count, err = s.queries.CompleteMetaDatasetSetup(ctx, CompleteMetaDatasetSetupParams{
 			TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&startedAt),
-			MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
+			ExternalAccountID: nullableText(&selection.BusinessID),
+			MetaAdAccountID:   nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
 			MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
 			MetaDatasetID: nullableText(&selection.DatasetID),
 		})
 	} else {
-		count, err = queries.ChangeMetaAdAccount(ctx, ChangeMetaAdAccountParams{
+		count, err = s.queries.ChangeMetaAdAccount(ctx, ChangeMetaAdAccountParams{
 			TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&startedAt),
+			BusinessID:      nullableText(&selection.BusinessID),
 			MetaAdAccountID: nullableText(&selection.AdAccountID), MetaAdAccountName: nullableText(&selection.AdAccountName),
 			MetaAdAccountCurrency: nullableText(&selection.Currency), MetaAdAccountTimezone: nullableText(&selection.Timezone),
 		})
@@ -150,12 +202,12 @@ func (s *MetaConnectionStore) SaveSelection(ctx context.Context, tenant, generat
 	}
 	// UPDATE holds the row lock; a fresh check rolls back writes delayed past expiry.
 	checkedAt := now()
-	if _, err = queries.CheckMetaGeneration(ctx, CheckMetaGenerationParams{
+	if _, err = s.queries.CheckMetaGeneration(ctx, CheckMetaGenerationParams{
 		TenantID: tenant, CredentialGeneration: generation, AtTime: nullableTimestamp(&checkedAt),
 	}); err != nil {
 		return staleIfMissing(err)
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (s *MetaConnectionStore) Invalidate(ctx context.Context, tenant, generation uuid.UUID) error {
