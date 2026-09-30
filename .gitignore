@@ -1,6 +1,9 @@
 docs/foundation/*.md
 !docs/foundation/implementation-plan.md
 
+docs/pipeline/**/*.md
+!docs/pipeline/**/implementation-plan.md
+
 .env
 .env.local
 *.tsbuildinfo
