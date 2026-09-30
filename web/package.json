@@ -10,7 +10,9 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "test": "vitest run",
-    "typecheck": "tsc -b --pretty false"
+    "typecheck": "tsc -b --pretty false",
+    "dev:mock": "vite --mode mock",
+    "verify:mock-boundary": "node scripts/verify-mock-boundary.mjs"
   },
   "dependencies": {
     "@clerk/react": "^6.15.2",

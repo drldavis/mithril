@@ -5,7 +5,18 @@ import { defineConfig } from "vitest/config";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(async ({ command, mode }) => {
+  if (command === "build" && mode === "mock") {
+    throw new Error("Mock mode is only available for the development server");
+  }
+  const mockPlugins =
+    command === "serve" && mode === "mock"
+      ? [
+          (await import("./mocks/vitePlugin.ts")).mockApiPlugin(
+            process.env.MITHRIL_MOCK_SCENARIO,
+          ),
+        ]
+      : [];
   const environment = loadEnv(mode, repositoryRoot, "VITE_");
   const apiOrigin = environment.VITE_API_ORIGIN ?? "http://localhost:8080";
   const frontendPort = Number.parseInt(environment.VITE_PORT ?? "5173", 10);
@@ -22,8 +33,9 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     envDir: repositoryRoot,
-    plugins: [react()],
+    plugins: [react(), ...mockPlugins],
     server: {
+      host: "127.0.0.1",
       port: frontendPort,
       proxy: {
         "/api": apiOrigin,

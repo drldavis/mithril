@@ -16,6 +16,31 @@ Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 The Vite server runs at `http://localhost:5173` and proxies `/api` and `/health` to Go on port 8080.
 The Go executables and Vite load `.env.local` directly for local development. Existing process environment variables take precedence over values in that file. Docker Compose receives the same file explicitly through its Make targets.
 
+## Frontend development with HTTP mocks
+
+Run `npm run dev:mock --prefix web` to preview provider connections without running Go or PostgreSQL. Open the local URL printed by Vite and sign in through the real Clerk development instance. The existing Clerk publishable key in the root `.env.local` and a user with exactly one Organization membership are still required. This mode does not provide a fake login or bypass the organization gate.
+
+The Vite development server responds to application HTTP requests with synthetic Pineapple Carpet Cleaning data, including `/api/v1/me`. Provider authorization navigates back to the local Connections page using a simulated success URL; no Square or Meta credentials are requested. Choosing Meta assets updates the synthetic connection for that server session. The UI and Effect clients use the same requests and runtime decoding as the real backend.
+
+Select a scenario before starting the server, for example:
+
+```sh
+MITHRIL_MOCK_SCENARIO=setup npm run dev:mock --prefix web
+```
+
+| Scenario | Behavior |
+| --- | --- |
+| `current` (default) | Both providers connected, with deterministic freshness and active tracking. |
+| `setup` | Disconnected providers; exercise both authorization returns and Meta selection. |
+| `reauthorization` | Both providers need reconnection. |
+| `empty-assets` | Meta is authorized but has no selectable assets. |
+| `provider-unavailable` | The first authorization request fails temporarily; retry succeeds. |
+| `malformed-response` | Connection decoding fails safely. |
+
+Restart the server to reset synthetic changes or select a different scenario. This is local, synthetic data shared by browser tabs using that mock server; it is not a tenant authorization service. The server binds to loopback. Real Clerk requests are never mocked.
+
+Use `npm run dev --prefix web` to return to the real API proxy. Mock behavior exists only in the explicitly selected Vite development mode; production has no fallback to fixtures. A build using `--mode mock` is rejected. Run `npm run verify:mock-boundary --prefix web` to verify production artifact exclusion, mock-build rejection, explicit mock responses, and propagation of an ordinary backend failure without fixtures. The check creates temporary output and loopback servers and cleans them up afterward.
+
 ## Worktrunk
 
 The tracked Worktrunk configuration copies ignored local dependencies and environment files into each new worktree, assigns deterministic per-branch ports to Go, Vite, and PostgreSQL, starts PostgreSQL, and applies migrations. Removing a worktree stops its PostgreSQL container and deletes its worktree-specific database volume.

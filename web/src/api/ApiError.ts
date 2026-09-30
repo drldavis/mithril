@@ -12,5 +12,23 @@ export class UnexpectedResponse extends Data.TaggedError(
   "UnexpectedResponse",
 ) {}
 
+export class InvalidRequest extends Data.TaggedError("InvalidRequest") {}
+export class InvalidDateRange extends Data.TaggedError("InvalidDateRange") {}
+export class ConnectionNotReady extends Data.TaggedError(
+  "ConnectionNotReady",
+) {}
+export class AssetUnavailable extends Data.TaggedError("AssetUnavailable") {}
+export class ProviderUnavailable extends Data.TaggedError(
+  "ProviderUnavailable",
+) {}
+
 export type ApiFailure =
-  Unauthenticated | Forbidden | ServiceUnavailable | UnexpectedResponse;
+  | Unauthenticated
+  | Forbidden
+  | ServiceUnavailable
+  | UnexpectedResponse
+  | InvalidRequest
+  | InvalidDateRange
+  | ConnectionNotReady
+  | AssetUnavailable
+  | ProviderUnavailable;

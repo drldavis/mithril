@@ -16,7 +16,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "types": ["vitest/globals", "@testing-library/jest-dom"]
+    "types": ["vitest/globals", "@testing-library/jest-dom"],
+    "allowImportingTsExtensions": true
   },
-  "include": ["src"]
+  "include": ["src", "mocks/api.ts", "mocks/fixtures.ts", "mocks/api.test.ts"]
 }
