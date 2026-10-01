@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/drldavis/mithril/internal/meta"
@@ -10,19 +11,19 @@ import (
 )
 
 type Connections struct {
-	Square   SquareConnection `json:"square"`
-	Meta     MetaConnection   `json:"meta"`
-	Tracking TrackingState    `json:"tracking"`
+	Square   SquareConnectionStatus `json:"square"`
+	Meta     MetaConnectionStatus   `json:"meta"`
+	Tracking TrackingStatus         `json:"tracking"`
 }
 
-type SquareConnection struct {
+type SquareConnectionStatus struct {
 	Status       string     `json:"status"`
 	MerchantName *string    `json:"merchant_name"`
 	LastSyncedAt *time.Time `json:"last_synced_at"`
 	SyncStatus   string     `json:"sync_status"`
 }
 
-type MetaConnection struct {
+type MetaConnectionStatus struct {
 	Status          string          `json:"status"`
 	AdAccount       *meta.AdAccount `json:"ad_account"`
 	Dataset         *meta.Dataset   `json:"dataset"`
@@ -30,38 +31,52 @@ type MetaConnection struct {
 	ReportingStatus string          `json:"reporting_status"`
 }
 
-type TrackingState struct {
+type TrackingStatus struct {
 	Status    string     `json:"status"`
 	StartedAt *time.Time `json:"started_at"`
 }
 
-type ConnectionService struct {
-	store *store.MetaConnectionStore
-	now   func() time.Time
+type ConnectionsService struct {
+	squareStore *store.SquareStore
+	metaStore   *store.MetaConnectionStore
+	now         func() time.Time
 }
 
-func NewConnectionService(connectionStore *store.MetaConnectionStore, now func() time.Time) *ConnectionService {
+func NewConnectionsService(squareStore *store.SquareStore, metaStore *store.MetaConnectionStore, now func() time.Time) *ConnectionsService {
 	if now == nil {
 		now = time.Now
 	}
-	return &ConnectionService{store: connectionStore, now: now}
+	return &ConnectionsService{squareStore: squareStore, metaStore: metaStore, now: now}
 }
 
-func (s *ConnectionService) Get(ctx context.Context, tenant uuid.UUID) (Connections, error) {
-	result := Connections{
-		Square:   SquareConnection{Status: "disconnected", SyncStatus: "not_started"},
-		Meta:     MetaConnection{Status: "disconnected", ReportingStatus: "not_started"},
-		Tracking: TrackingState{Status: "inactive"},
+func (s *ConnectionsService) Get(ctx context.Context, tenant uuid.UUID) (Connections, error) {
+	result := Connections{Square: SquareConnectionStatus{Status: "disconnected", SyncStatus: "not_started"}, Meta: MetaConnectionStatus{Status: "disconnected", ReportingStatus: "not_started"}, Tracking: TrackingStatus{Status: "inactive"}}
+	connection, err := s.squareStore.Connection(ctx, tenant)
+	if err != nil && !errors.Is(err, store.ErrSquareNotFound) {
+		return result, err
 	}
-	rows, err := s.store.ListMetadata(ctx, tenant)
+	if err == nil {
+		result.Square.Status = connection.Status
+		result.Square.MerchantName = connection.MerchantName
+		result.Square.LastSyncedAt = connection.LastSyncedAt
+		switch {
+		case connection.SyncFailed:
+			result.Square.SyncStatus = "failed"
+		case connection.LastSyncedAt != nil:
+			result.Square.SyncStatus = "current"
+			if s.now().Sub(*connection.LastSyncedAt) > 2*time.Hour {
+				result.Square.SyncStatus = "stale"
+			}
+		}
+		if connection.TrackingStartedAt != nil {
+			result.Tracking = TrackingStatus{Status: "active", StartedAt: connection.TrackingStartedAt}
+		}
+	}
+	rows, err := s.metaStore.ListMetadata(ctx, tenant)
 	if err != nil {
 		return Connections{}, ErrServiceUnavailable
 	}
 	for _, row := range rows {
-		if row.Provider == "square" {
-			result.Square.Status = row.Status
-			continue
-		}
 		if row.Provider != "meta" {
 			continue
 		}

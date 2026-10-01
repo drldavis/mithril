@@ -529,7 +529,7 @@ func TestMetaUnavailableConfigurationAndPersistenceFailures(t *testing.T) {
 	requireMetaRedirect(t, h.callback(otherAttempt, "user-proper-browser"), true)
 }
 
-func TestMetaApplicationAssemblyRegistersRoutes(t *testing.T) {
+func TestProviderApplicationAssemblyRegistersRoutes(t *testing.T) {
 	pool := migratedPostgres(t)
 	for _, configured := range []bool{false, true} {
 		t.Run(strconv.FormatBool(configured), func(t *testing.T) {
@@ -585,6 +585,8 @@ func TestMetaApplicationAssemblyRegistersRoutes(t *testing.T) {
 				status       int
 			}{
 				{"GET", "/api/v1/connections", 401}, {"POST", metaBase + "/authorize", 401},
+				{"POST", "/api/v1/connections/square/authorize", 401},
+				{"GET", "/oauth/square/callback?code=private-code&state=private-state", 302},
 				{"GET", metaBase + "/assets", 401}, {"PUT", metaBase + "/selection", 401},
 				{"GET", "/oauth/meta/callback?code=private-code&state=private-state", 303},
 				{"GET", "/api/v1/missing", 404}, {"GET", "/connections", 200},

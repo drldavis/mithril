@@ -73,6 +73,28 @@ Use a production credential-encryption key generated from cryptographically secu
 
 The dedicated `./migrate` binary runs in Railway's pre-deploy phase. The serving process runs only `./mithril`; ordinary restarts do not execute migrations.
 
+### Square backend integration
+
+Set all four backend variables to enable Square:
+
+- `SQUARE_APPLICATION_ID` and `SQUARE_APPLICATION_SECRET`: the Square application credentials.
+- `SQUARE_ENVIRONMENT`: `sandbox` or `production`.
+- `SQUARE_REDIRECT_URI`: the registered absolute `/oauth/square/callback` URL. Use HTTPS; HTTP is accepted only for localhost Sandbox development (`APP_ENV=development`).
+
+Leaving all four unset preserves foundation-only startup. A partial configuration fails startup. These values never belong in frontend build arguments. Apply migration `000002_square` with the existing migration command before running the backend. A database that already ran Meta migrations `000003` or later before this branch was merged will skip `000002`; its upgrade needs a separate plan to apply the missing Square schema without losing existing data. Fresh databases and databases still at the foundation migration apply the full sequence normally.
+
+The application requests `MERCHANT_PROFILE_READ`, `PAYMENTS_READ`, and `CUSTOMERS_READ`. The authenticated `POST /api/v1/connections/square/authorize` response gives the browser its authorization URL and sets an HttpOnly state cookie. Initiation and callback must use the same hostname. The callback validates that cookie and consumes its database attempt once. It returns the fixed redirect from `docs/api.md`; `GET /api/v1/connections` exposes safe local status. Reconnecting a different merchant is rejected and preserves the original connection and payments.
+
+Square uses different Sandbox authorization and API hosts (`squareupsandbox.com` and `connect.squareupsandbox.com`). The backend selects these from the environment and pins Square API version `2026-09-16`. Confidential OAuth credentials remain in the foundation's encrypted credential service and refresh after six days. A revoked grant requires reconnection; temporary provider failures retain existing credentials.
+
+The supervised poller runs at startup and hourly, discovers every location (including inactive locations), and follows every Payments cursor using one fixed update window. Ordinary runs overlap the successful shared checkpoint by five minutes. Failed runs retain that checkpoint. New-location catch-up and recovery after failure replay from the initial connection baseline across all retained locations. The failure bit remains visible until successful completion; a newly discovered location can briefly show `failed` while catch-up is underway. Inaccessible retained locations, the five-minute run budget, and the 1,000-page limit fail visibly instead of silently truncating work.
+
+Payment completion is immutable: use Square's card capture timestamp when available; otherwise freeze `updated_at` from the first observed `COMPLETED` response as the approved estimate. That estimate can be later than actual completion and affect tracking inclusion, reporting dates, and the seven-day customer deadline. Amounts use `amount_money` integer minor units and currency; tips/total fields and refunds do not change that convention.
+
+Only minimal payment facts and eligibility are durable. The backend retrieves the current Payment and Customer for pending/waiting checks and delivery preparation; email, phone, hashes, customer IDs, and full provider objects are never persisted. Proven missing contacts wait for seven days, then become unmatched. Lookup failures remain pending, including after the deadline. A later canonical Payment update can reconsider unmatched records; Customer-only changes after the deadline are not independently polled.
+
+The server-only `SquareService` exposes `ListPayments`, `GetPayment`, and `PreparePayment` for later consumers. `PreparePayment` returns transient contacts only after checking current eligibility. Connecting Square leaves tracking inactive. A future operational pilot caller can use `PrepareTestPayment` for one controlled payment while inactive, then `ActivateTracking` to set the prospective start once. This project adds neither an activation CLI/browser endpoint nor Meta delivery, reporting, or aggregation. Automated tests use disposable PostgreSQL and a simulated Square network; real seller authorization remains a separate configured Sandbox acceptance check.
+
 ## Meta connection setup
 
 The backend uses a user-token Facebook Login for Business configuration and

@@ -48,7 +48,7 @@ The Square integration does not send Meta events, normalize or hash identifiers 
 20. Only a payment whose canonical Square status is `COMPLETED` may become eligible for Meta delivery. Pending, approved, canceled, and failed payments must never become eligible purchases.
 21. Each completed Square payment represents one logical payment even when it is part of a deposit-and-balance workflow. Separate Square payment IDs must remain separate downstream purchase candidates.
 22. A payment's gross amount must be represented as an integer in the currency's minor unit together with its ISO currency code. The integration must not perform currency conversion or combine amounts from different currencies.
-23. Each completed payment must have one stable completion timestamp derived from Square's provider data. It must represent when the payment completed or was captured, not when Mithril polled it, delivered it, or later observed a customer update.
+23. Each completed payment must have one stable completion timestamp derived from Square's provider data. Use `card_details.card_payment_timeline.captured_at` when available. Otherwise freeze `updated_at` from the first observed `COMPLETED` response as an explicitly accepted estimate. This estimate can be later than actual completion and can affect tracking-start inclusion, reporting dates, and the seven-day recheck deadline. Never substitute Mithril's polling or delivery time. The user approved this exception to exact completion time during stage 6.
 24. The completion timestamp chosen for a payment must remain stable across overlapping polls and later canonical updates.
 25. For an in-scope completed payment with a `customer_id`, the integration must retrieve the canonical Square Customer profile and make its available email address and phone number accessible only to the server-side Meta-delivery boundary.
 26. Square owns retrieval of contact candidates but does not perform Meta-specific normalization or hashing. Meta delivery owns those transformations.
@@ -64,7 +64,7 @@ The Square integration does not send Meta events, normalize or hash identifiers 
 33. The Square integration must expose a server-side contract that gives Meta delivery the stable payment identity, completion timestamp, gross amount and currency, contact candidates, and eligibility outcome it needs without exposing polling checkpoints or Square client details.
 34. Square payment IDs must remain the stable provider identity from which Meta delivery can derive a repeatable event ID.
 35. Customer email addresses and phone numbers must never appear in browser API responses, application logs, provider-facing error messages, or operational status screens.
-36. The application must retain only the customer information required for eligibility, delivery, and limited troubleshooting. The concrete protected persistence representation is deferred to data-model design.
+36. Fetch customer contacts on demand and keep them only in memory. Do not persist email, phone, hashes, customer IDs, or full Customer objects. Durable payment facts and eligibility support recovery; live contact reads retrieve the current Payment and then its Customer. This storage policy was approved during data-model design.
 37. Every connection, synchronized record, checkpoint, and read operation must enforce the authenticated tenant boundary established by the application foundation.
 38. One tenant must not be able to discover, read, overwrite, or trigger synchronization for another tenant's Square connection or data.
 
@@ -93,9 +93,9 @@ The Square integration does not send Meta events, normalize or hash identifiers 
 
 ## Open questions
 
-1. The exact Square field precedence used to derive a stable completion timestamp across card, cash, ACH, wallet, gift-card, and external payments will be resolved during high-level design against the Square API's supported source-specific timelines.
+1. Resolved during stage 6: use card capture time when supplied; otherwise freeze the first completed observation's provider update time as the user-approved estimate. Later observations do not replace either value.
 2. The exact polling overlap duration, provider retry/backoff policy, and per-run safety limits will be resolved during high-level design after considering Square pagination and rate limits.
-3. The protected persistence representation for customer contact candidates will be resolved during data-model design. It must satisfy the minimization and non-disclosure requirements above.
+3. Resolved during data-model design: contacts are fetched on demand and never persisted.
 
 ## Out of scope
 

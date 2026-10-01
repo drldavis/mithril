@@ -19,11 +19,14 @@ var fingerprintedAsset = regexp.MustCompile(`[-.][A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+
 type ProtectedRoutes struct {
 	Authentication echo.MiddlewareFunc
 	Me             *handler.Me
-	Connections    *handler.Connections
+	Square         *handler.Square
 	Meta           *handler.MetaConnection
+	Connections    *handler.Connections
 }
 
-func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.Logger, protected *ProtectedRoutes) (*echo.Echo, error) {
+type PublicRoutes struct{ Square *handler.Square }
+
+func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.Logger, protected *ProtectedRoutes, public ...PublicRoutes) (*echo.Echo, error) {
 	staticHandler, err := newStaticHandler(staticDir)
 	if err != nil {
 		return nil, err
@@ -60,14 +63,22 @@ func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.L
 	e.GET("/health", health.Get)
 	if protected != nil {
 		e.GET("/api/v1/me", protected.Me.Get, protected.Authentication)
-		if protected.Connections != nil {
-			e.GET("/api/v1/connections", protected.Connections.Get, protected.Authentication)
-		}
 		if protected.Meta != nil {
 			e.POST("/api/v1/connections/meta/authorize", protected.Meta.Authorize, protected.Authentication)
 			e.GET("/oauth/meta/callback", protected.Meta.Callback)
 			e.GET("/api/v1/connections/meta/assets", protected.Meta.Assets, protected.Authentication)
 			e.PUT("/api/v1/connections/meta/selection", protected.Meta.Select, protected.Authentication)
+		}
+		if protected.Square != nil {
+			e.POST("/api/v1/connections/square/authorize", protected.Square.Authorize, protected.Authentication)
+		}
+		if protected.Connections != nil {
+			e.GET("/api/v1/connections", protected.Connections.Get, protected.Authentication)
+		}
+	}
+	for _, routes := range public {
+		if routes.Square != nil {
+			e.GET("/oauth/square/callback", routes.Square.Callback)
 		}
 	}
 	e.Any("/api", func(c echo.Context) error { return echo.ErrNotFound })

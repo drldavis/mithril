@@ -17,6 +17,7 @@ import (
 	"github.com/drldavis/mithril/internal/httpapi"
 	authmiddleware "github.com/drldavis/mithril/internal/middleware"
 	"github.com/drldavis/mithril/internal/service"
+	"github.com/drldavis/mithril/internal/square"
 	"github.com/drldavis/mithril/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -37,6 +38,8 @@ type Dependencies struct {
 	DatabaseHealth      handler.DatabaseHealth
 	ProtectedRoutes     *httpapi.ProtectedRoutes
 	ProviderCredentials *service.ProviderCredentialService
+	PublicRoutes        httpapi.PublicRoutes
+	BackgroundLoops     []background.Loop
 }
 
 func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Logger) error {
@@ -48,12 +51,29 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 		store.NewProviderConnectionStore(pool),
 		credentials.NewVault(applicationConfig.CredentialKeyring),
 	)
+
+	squareStore := store.NewSquareStore(pool)
+	var squareClient *square.Client
+	if applicationConfig.Square.Enabled() {
+		cfg := applicationConfig.Square
+		squareClient = square.NewClient(square.Options{ApplicationID: cfg.ApplicationID, ApplicationSecret: cfg.ApplicationSecret, Environment: cfg.Environment, RedirectURI: cfg.RedirectURI})
+	}
+	squareService := service.NewSquareService(squareStore, credentials.NewVault(applicationConfig.CredentialKeyring), squareClient, nil)
+	squareHandler := handler.NewSquare(squareService)
 	routes := protectedRoutes(applicationConfig.ClerkSecretKey, pool)
 	addMetaRoutes(routes, applicationConfig.Meta, pool, providerCredentials)
+	routes.Square = squareHandler
+	routes.Connections = handler.NewConnections(service.NewConnectionsService(squareStore, store.NewMetaConnectionStore(pool), nil))
+	var loops []background.Loop
+	if squareClient != nil {
+		loops = append(loops, background.Loop{Name: "square", Run: func(ctx context.Context) error { return background.RunSquare(ctx, squareService, logger, nil) }})
+	}
 	application, err := New(applicationConfig, logger, Dependencies{
 		CloseDatabase:       pool.Close,
 		DatabaseHealth:      pool,
 		ProtectedRoutes:     routes,
+		PublicRoutes:        httpapi.PublicRoutes{Square: squareHandler},
+		BackgroundLoops:     loops,
 		ProviderCredentials: providerCredentials,
 	})
 	if err != nil {
@@ -64,7 +84,7 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 }
 
 func New(applicationConfig config.Serve, logger *slog.Logger, dependencies Dependencies) (*Application, error) {
-	router, err := httpapi.New(dependencies.DatabaseHealth, applicationConfig.StaticDir, logger, dependencies.ProtectedRoutes)
+	router, err := httpapi.New(dependencies.DatabaseHealth, applicationConfig.StaticDir, logger, dependencies.ProtectedRoutes, dependencies.PublicRoutes)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +99,7 @@ func New(applicationConfig config.Serve, logger *slog.Logger, dependencies Depen
 		providerCredentials: dependencies.ProviderCredentials,
 		router:              router,
 		shutdownTimeout:     applicationConfig.ShutdownTimeout,
-		supervisor:          background.NewSupervisor(logger),
+		supervisor:          background.NewSupervisor(logger, dependencies.BackgroundLoops...),
 	}, nil
 }
 

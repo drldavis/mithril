@@ -316,7 +316,7 @@ func (h *metaHarness) rebuild(configured bool) {
 	}
 	router, err := httpapi.New(h.pool, staticDir, slog.New(slog.NewJSONHandler(h.logs, nil)), &httpapi.ProtectedRoutes{
 		Authentication: authentication.Handle, Me: handler.NewMe(),
-		Connections: handler.NewConnections(service.NewConnectionService(connectionStore, h.clock.now)),
+		Connections: handler.NewConnections(service.NewConnectionsService(store.NewSquareStore(h.pool), connectionStore, h.clock.now)),
 		Meta:        handler.NewMetaConnection(service.NewMetaConnectionService(connectionStore, credentials, client, h.clock.now), true),
 	})
 	if err != nil {

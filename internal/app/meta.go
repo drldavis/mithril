@@ -22,7 +22,6 @@ func addMetaRoutes(routes *httpapi.ProtectedRoutes, settings config.Meta, pool *
 			RedirectURI: settings.RedirectURI})
 	}
 	connections := store.NewMetaConnectionStore(pool)
-	routes.Connections = handler.NewConnections(service.NewConnectionService(connections, time.Now))
 	routes.Meta = handler.NewMetaConnection(service.NewMetaConnectionService(connections, credentials, client, time.Now),
 		strings.HasPrefix(settings.RedirectURI, "https://"))
 }

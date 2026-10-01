@@ -140,3 +140,42 @@ func validServeEnvironment() map[string]string {
 func environment(values map[string]string) config.Getenv {
 	return func(key string) string { return values[key] }
 }
+
+func TestSquareConfigurationIsCompleteAndCallbackIsRestricted(t *testing.T) {
+	for _, test := range []struct {
+		name, environment, redirect string
+		partial                     bool
+		valid                       bool
+	}{
+		{name: "disabled", valid: true},
+		{name: "sandbox", environment: "sandbox", redirect: "http://localhost:8080/oauth/square/callback", valid: true},
+		{name: "production", environment: "production", redirect: "https://app.test/oauth/square/callback", valid: true},
+		{name: "partial", partial: true},
+		{name: "insecure production", environment: "production", redirect: "http://app.test/oauth/square/callback"},
+		{name: "wrong callback", environment: "sandbox", redirect: "https://app.test/elsewhere"},
+		{name: "query", environment: "sandbox", redirect: "https://app.test/oauth/square/callback?tenant=other"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			values := validServeEnvironment()
+			if test.name != "disabled" {
+				values["SQUARE_APPLICATION_ID"] = "id"
+				values["SQUARE_APPLICATION_SECRET"] = "secret-square-config"
+				values["SQUARE_ENVIRONMENT"] = test.environment
+				values["SQUARE_REDIRECT_URI"] = test.redirect
+			}
+			if test.partial {
+				delete(values, "SQUARE_APPLICATION_SECRET")
+			}
+			loaded, err := config.LoadServe(environment(values))
+			if (err == nil) != test.valid {
+				t.Fatalf("configuration error %v", err)
+			}
+			if err != nil && strings.Contains(err.Error(), "secret-square-config") {
+				t.Fatal("configuration leaked")
+			}
+			if test.valid && loaded.Square.Enabled() != (test.name != "disabled") {
+				t.Fatal("enablement")
+			}
+		})
+	}
+}

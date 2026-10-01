@@ -96,6 +96,8 @@ Meta Insights API ----> Daily account metrics
 
 Square can add `customer_id` asynchronously. Recheck a payment without a customer on a bounded schedule before classifying it as unmatched; the ordinary overlapped `updated_at` poll must also apply any later canonical update idempotently.
 
+Completion-time convention, approved during Square integration design: use Square's card capture timestamp when supplied. Otherwise freeze `updated_at` from the first observed `COMPLETED` response as an estimate. It can be later than actual completion, affecting tracking-start inclusion, reporting dates, and the seven-day customer recheck deadline. Later observations never replace the chosen timestamp.
+
 ### 3. Send purchases to Meta
 
 - Send one Conversions API Purchase event for each eligible completed Square payment. A deposit and a final balance are separate events, each containing only the amount paid in that transaction. For example, a $100 deposit followed by a $200 balance produces two events totaling $300, reported at their respective payment completion times. Purchase events represent payments, not unique jobs; grouping payments by job is out of scope.

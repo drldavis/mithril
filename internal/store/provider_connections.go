@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var ErrProviderConnectionNotFound = errors.New("provider connection not found")
@@ -27,7 +26,7 @@ type ProviderConnectionStore struct {
 	queries *Queries
 }
 
-func NewProviderConnectionStore(pool *pgxpool.Pool) *ProviderConnectionStore {
+func NewProviderConnectionStore(pool DBTX) *ProviderConnectionStore {
 	return &ProviderConnectionStore{queries: New(pool)}
 }
 

@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -21,7 +22,17 @@ const (
 
 type Getenv func(string) string
 
+type Square struct {
+	ApplicationID     string
+	ApplicationSecret string
+	Environment       string
+	RedirectURI       string
+}
+
+func (s Square) Enabled() bool { return s.ApplicationID != "" }
+
 type Serve struct {
+	Square            Square
 	Meta              Meta
 	ClerkSecretKey    string
 	CredentialKeyring credentials.Keyring
@@ -75,12 +86,17 @@ func LoadServe(getenv Getenv) (Serve, error) {
 		staticDir = defaultStaticDir
 	}
 
+	square, err := loadSquare(getenv)
+	if err != nil {
+		return Serve{}, err
+	}
 	meta, err := loadMeta(getenv, environment(getenv))
 	if err != nil {
 		return Serve{}, err
 	}
 	return Serve{
 		Meta:              meta,
+		Square:            square,
 		ClerkSecretKey:    clerkSecretKey,
 		CredentialKeyring: credentialKeyring,
 		DatabaseURL:       databaseURL,
@@ -124,4 +140,23 @@ func parsePort(value string) (int, error) {
 		return 0, fmt.Errorf("PORT must be an integer between 1 and 65535")
 	}
 	return port, nil
+}
+
+func loadSquare(getenv Getenv) (Square, error) {
+	value := Square{ApplicationID: strings.TrimSpace(getenv("SQUARE_APPLICATION_ID")), ApplicationSecret: strings.TrimSpace(getenv("SQUARE_APPLICATION_SECRET")), Environment: strings.TrimSpace(getenv("SQUARE_ENVIRONMENT")), RedirectURI: strings.TrimSpace(getenv("SQUARE_REDIRECT_URI"))}
+	if value == (Square{}) {
+		return value, nil
+	}
+	if value.ApplicationID == "" || value.ApplicationSecret == "" || (value.Environment != "sandbox" && value.Environment != "production") {
+		return Square{}, errors.New("Square configuration is incomplete or invalid")
+	}
+	callback, err := url.Parse(value.RedirectURI)
+	if err != nil || callback.Host == "" || callback.User != nil || callback.RawQuery != "" || callback.Fragment != "" || callback.Path != "/oauth/square/callback" {
+		return Square{}, errors.New("SQUARE_REDIRECT_URI is invalid")
+	}
+	local := callback.Hostname() == "localhost" || callback.Hostname() == "127.0.0.1" || callback.Hostname() == "::1"
+	if callback.Scheme != "https" && !(callback.Scheme == "http" && local && value.Environment == "sandbox" && environment(getenv) == "development") {
+		return Square{}, errors.New("Square callback requires HTTPS outside local Sandbox development")
+	}
+	return value, nil
 }
