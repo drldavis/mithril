@@ -1,7 +1,13 @@
 version: "2"
 sql:
   - engine: "postgresql"
-    schema: "db/migrations/000001_foundation.up.sql"
+    schema:
+      - "db/migrations/000001_foundation.up.sql"
+      - "db/migrations/000002_square.up.sql"
+      - "db/migrations/000003_meta_connection.up.sql"
+      - "db/migrations/000004_meta_dataset_setup.up.sql"
+      - "db/migrations/000005_meta_dataset_name_lookup.up.sql"
+      - "db/migrations/000006_meta_delivery_token.up.sql"
     queries: "db/queries"
     gen:
       go:

@@ -9,18 +9,61 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type MetaOauthAttempt struct {
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	StateHash          []byte             `json:"state_hash"`
+	BrowserBindingHash []byte             `json:"browser_binding_hash"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt         pgtype.Timestamptz `json:"consumed_at"`
+	Purpose            string             `json:"purpose"`
+}
+
 type ProviderConnection struct {
-	ID                    uuid.UUID          `json:"id"`
-	TenantID              uuid.UUID          `json:"tenant_id"`
-	Provider              string             `json:"provider"`
-	ExternalAccountID     pgtype.Text        `json:"external_account_id"`
-	Status                string             `json:"status"`
-	CredentialsCiphertext []byte             `json:"credentials_ciphertext"`
-	CredentialsNonce      []byte             `json:"credentials_nonce"`
-	EncryptionKeyVersion  pgtype.Text        `json:"encryption_key_version"`
-	CredentialsExpiresAt  pgtype.Timestamptz `json:"credentials_expires_at"`
-	CreatedAt             pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	ID                        uuid.UUID          `json:"id"`
+	TenantID                  uuid.UUID          `json:"tenant_id"`
+	Provider                  string             `json:"provider"`
+	ExternalAccountID         pgtype.Text        `json:"external_account_id"`
+	Status                    string             `json:"status"`
+	CredentialsCiphertext     []byte             `json:"credentials_ciphertext"`
+	CredentialsNonce          []byte             `json:"credentials_nonce"`
+	EncryptionKeyVersion      pgtype.Text        `json:"encryption_key_version"`
+	CredentialsExpiresAt      pgtype.Timestamptz `json:"credentials_expires_at"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+	SquarePaymentCheckpointAt pgtype.Timestamptz `json:"square_payment_checkpoint_at"`
+	SquareLastSyncedAt        pgtype.Timestamptz `json:"square_last_synced_at"`
+	SquareTrackingStartedAt   pgtype.Timestamptz `json:"square_tracking_started_at"`
+	SquareSyncFailed          bool               `json:"square_sync_failed"`
+	SquareKnownLocationIds    []string           `json:"square_known_location_ids"`
+	SquareMerchantName        pgtype.Text        `json:"square_merchant_name"`
+	CredentialGeneration      uuid.UUID          `json:"credential_generation"`
+	MetaAdAccountID           pgtype.Text        `json:"meta_ad_account_id"`
+	MetaAdAccountName         pgtype.Text        `json:"meta_ad_account_name"`
+	MetaAdAccountCurrency     pgtype.Text        `json:"meta_ad_account_currency"`
+	MetaAdAccountTimezone     pgtype.Text        `json:"meta_ad_account_timezone"`
+	MetaDatasetID             pgtype.Text        `json:"meta_dataset_id"`
+	MetaDatasetName           pgtype.Text        `json:"meta_dataset_name"`
+	MetaSetupBaselineIds      []string           `json:"meta_setup_baseline_ids"`
+	MetaTokenType             pgtype.Text        `json:"meta_token_type"`
+}
+
+type SquareOauthAttempt struct {
+	StateHash []byte             `json:"state_hash"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type SquarePayment struct {
+	ConnectionID      uuid.UUID          `json:"connection_id"`
+	SquarePaymentID   string             `json:"square_payment_id"`
+	SquareLocationID  string             `json:"square_location_id"`
+	ProviderUpdatedAt pgtype.Timestamptz `json:"provider_updated_at"`
+	AmountMinor       int64              `json:"amount_minor"`
+	Currency          string             `json:"currency"`
+	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
+	Eligibility       string             `json:"eligibility"`
+	EligibilityReason pgtype.Text        `json:"eligibility_reason"`
 }
 
 type Tenant struct {

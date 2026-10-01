@@ -10,13 +10,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var ErrProviderConnectionNotFound = errors.New("provider connection not found")
 
 type ProviderCredentialRecord struct {
+	Generation        uuid.UUID
 	ExternalAccountID *string
+	MetaTokenType     *string
 	Sealed            credentials.Sealed
 	ExpiresAt         *time.Time
 }
@@ -25,7 +26,7 @@ type ProviderConnectionStore struct {
 	queries *Queries
 }
 
-func NewProviderConnectionStore(pool *pgxpool.Pool) *ProviderConnectionStore {
+func NewProviderConnectionStore(pool DBTX) *ProviderConnectionStore {
 	return &ProviderConnectionStore{queries: New(pool)}
 }
 
@@ -43,6 +44,7 @@ func (providerStore *ProviderConnectionStore) SaveConnected(
 		CredentialsNonce:      record.Sealed.Nonce,
 		EncryptionKeyVersion:  pgtype.Text{String: record.Sealed.KeyID, Valid: true},
 		CredentialsExpiresAt:  nullableTimestamp(record.ExpiresAt),
+		MetaTokenType:         nullableText(record.MetaTokenType),
 	})
 	if err != nil {
 		return fmt.Errorf("save provider connection: %w", err)
@@ -75,7 +77,8 @@ func (providerStore *ProviderConnectionStore) FindConnected(
 			Nonce:      row.CredentialsNonce,
 			KeyID:      row.EncryptionKeyVersion.String,
 		},
-		ExpiresAt: timestampPointer(row.CredentialsExpiresAt),
+		ExpiresAt:  timestampPointer(row.CredentialsExpiresAt),
+		Generation: row.CredentialGeneration,
 	}, nil
 }
 

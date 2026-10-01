@@ -1,0 +1,9 @@
+DROP TABLE square_payments;
+DROP TABLE square_oauth_attempts;
+ALTER TABLE provider_connections
+    DROP COLUMN square_payment_checkpoint_at,
+    DROP COLUMN square_last_synced_at,
+    DROP COLUMN square_tracking_started_at,
+    DROP COLUMN square_sync_failed,
+    DROP COLUMN square_known_location_ids,
+    DROP COLUMN square_merchant_name;
