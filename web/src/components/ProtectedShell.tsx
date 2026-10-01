@@ -1,6 +1,7 @@
 import type { Fetch } from "../api/MeApi";
 import type { ClerkSession } from "../auth/ClerkSession";
 import { MetaConnection } from "./MetaConnection";
+import { SquareConnection } from "./SquareConnection";
 
 interface ProtectedShellProps {
   readonly tenantName: string;
@@ -20,7 +21,10 @@ export function ProtectedShell({
       <p className="eyebrow">Pineapple Attribution</p>
       <h1>{tenantName}</h1>
       {window.location.pathname === "/connections" ? (
-        <MetaConnection fetcher={fetcher} session={session} />
+        <>
+          <SquareConnection fetcher={fetcher} session={session} />
+          <MetaConnection fetcher={fetcher} session={session} />
+        </>
       ) : (
         <p>
           <a href="/connections">Manage connections</a>
