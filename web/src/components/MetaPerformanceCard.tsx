@@ -120,9 +120,6 @@ export function MetaPerformanceCard({
       <p className="metric-context">
         {meta.status === "stale" ? "Stale data · " : ""}Last refreshed:{" "}
         {formatTimestamp(meta.last_refreshed_at, timezone)}
-        <br />
-        Attribution: {meta.attribution_setting} · Reporting date basis:{" "}
-        {meta.reporting_date_basis} · Timezone: {timezone}
       </p>
     </section>
   );

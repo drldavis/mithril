@@ -73,7 +73,7 @@ export function DashboardPage({
           retryLabel="Retry dashboard"
         />
         {error._tag === "InvalidDateRange" && (
-          <p>Use Custom range above to choose new dates.</p>
+          <p>Use the date fields above to choose new dates.</p>
         )}
       </>
     );

@@ -37,7 +37,7 @@ function summaryFetcher(body: unknown) {
   );
 }
 async function customRange(start: string, end: string) {
-  fireEvent.click(await screen.findByRole("button", { name: "Edit dates" }));
+  await screen.findByLabelText("Start date");
   fireEvent.change(screen.getByLabelText("Start date"), {
     target: { value: start },
   });
@@ -47,6 +47,27 @@ async function customRange(start: string, end: string) {
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 }
 describe("Attribution Overview", () => {
+  it("shows date fields immediately and retains drafts until Apply or Cancel", async () => {
+    show();
+    const start = await screen.findByLabelText("Start date");
+    const end = screen.getByLabelText("End date");
+    expect(start).toHaveValue("2026-09-01");
+    expect(end).toHaveValue("2026-09-30");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    fireEvent.change(start, { target: { value: "2026-08-01" } });
+    const review = await screen.findByRole("link", {
+      name: /Review 10 unmatched/,
+    });
+    fireEvent.blur(start, { relatedTarget: review });
+    expect(start).toHaveValue("2026-08-01");
+    expect(review).toHaveAttribute(
+      "href",
+      `/payment-issues?${query}&category=unmatched`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(start).toHaveValue("2026-09-01");
+    expect(end).toHaveValue("2026-09-30");
+  });
   it("renders the approved contract's metrics, source context, and read-only review link", async () => {
     show(summaryFetcher(dashboardResponse()));
     const meta = await screen.findByRole("region", {
@@ -60,9 +81,6 @@ describe("Attribution Overview", () => {
     );
     expect(within(meta).getByText("$2,400.00")).toBeVisible();
     expect(within(meta).getByText("$7,800.00")).toBeVisible();
-    expect(within(meta).getByText(/Attribution:/)).toHaveTextContent(
-      "7-day click, 1-day view · Reporting date basis: impression",
-    );
     expect(within(square).getByText("85.95%")).toBeVisible();
     expect(within(square).getByText("14.05% not sent")).toBeVisible();
     expect(within(square).getByText("$7,950.00")).toBeVisible();
@@ -245,7 +263,6 @@ describe("Attribution Overview", () => {
       fetcher.mock.calls.filter(([path]) =>
         String(path).startsWith("/api/v1/dashboard"),
       );
-    fireEvent.click(screen.getByRole("button", { name: "Edit dates" }));
     fireEvent.change(screen.getByLabelText("Start date"), {
       target: { value: "2026-09-10" },
     });
@@ -293,7 +310,7 @@ describe("Attribution Overview", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Choose a valid start and end date",
     );
-    expect(screen.getByRole("button", { name: "Edit dates" })).toBeEnabled();
+    expect(screen.getByLabelText("Start date")).toBeEnabled();
   });
   it.each([false, true])(
     "ignores an obsolete dashboard response (401=%s)",

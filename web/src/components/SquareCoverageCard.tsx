@@ -110,9 +110,6 @@ export function SquareCoverageCard({
         <p className="metric-context">
           {square.status === "stale" ? "Stale data · " : ""}Last synced:{" "}
           {formatTimestamp(square.last_synced_at, timezone)}
-          <br />
-          Square dates use payment completion time in {timezone}. Accepted
-          events are not necessarily attributed by Meta.
         </p>
       </section>
       {square.delivery_attention_count !== null &&

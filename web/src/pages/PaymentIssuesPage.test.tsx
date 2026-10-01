@@ -214,7 +214,6 @@ describe("Read-only payment review", () => {
     );
     show(fetcher);
     fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit dates" }));
     fireEvent.change(screen.getByLabelText("Start date"), {
       target: { value: "2026-09-20" },
     });

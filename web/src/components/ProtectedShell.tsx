@@ -83,7 +83,11 @@ export function ProtectedShell({
   }
 
   return (
-    <div className="workspace">
+    <div
+      className={
+        url.pathname === "/" ? "workspace dashboard-workspace" : "workspace"
+      }
+    >
       <header className="site-header">
         <div>
           <p className="eyebrow">Pineapple Attribution</p>
@@ -195,7 +199,7 @@ function ReportingContent({
   }
   return (
     <>
-      <DateRangeControl range={range} timezone={timezone} onApply={apply} />
+      <DateRangeControl range={range} onApply={apply} />
       {content}
     </>
   );
