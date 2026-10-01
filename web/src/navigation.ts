@@ -9,11 +9,15 @@ export function useLocation() {
     () => window.location.pathname + window.location.search,
   );
 }
-export function navigate(href: string) {
-  window.history.pushState(null, "", href);
+export function navigate(href: string, state: unknown = null, replace = false) {
+  if (replace) window.history.replaceState(state, "", href);
+  else window.history.pushState(state, "", href);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
-export function followAppLink(event: MouseEvent<HTMLAnchorElement>) {
+export function followAppLink(
+  event: MouseEvent<HTMLAnchorElement>,
+  state: unknown = null,
+) {
   if (
     event.defaultPrevented ||
     event.button !== 0 ||
@@ -27,7 +31,7 @@ export function followAppLink(event: MouseEvent<HTMLAnchorElement>) {
   const url = new URL(event.currentTarget.href);
   if (url.origin !== window.location.origin) return;
   event.preventDefault();
-  navigate(url.pathname + url.search + url.hash);
+  navigate(url.pathname + url.search + url.hash, state);
 }
 export function navigateExternal(url: string) {
   window.location.assign(url);

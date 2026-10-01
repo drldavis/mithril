@@ -84,9 +84,6 @@ async function chooseAssets() {
   fireEvent.change(await screen.findByLabelText("Ad account"), {
     target: { value: "act_123" },
   });
-  fireEvent.change(screen.getByLabelText("Dataset"), {
-    target: { value: "456" },
-  });
 }
 
 describe("Provider connections", () => {
@@ -99,7 +96,7 @@ describe("Provider connections", () => {
       <App fetcher={fetcher} session={session} signIn={<p>Clerk sign in</p>} />,
     );
     expect(screen.getByLabelText("Ad account")).toHaveValue("act_123");
-    expect(screen.getByLabelText("Dataset")).toHaveValue("456");
+    expect(screen.queryByLabelText("Dataset")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Save selection" }),
     ).toBeEnabled();
@@ -158,7 +155,7 @@ describe("Provider connections", () => {
     expect(button).toBeDisabled();
     expect(screen.getByLabelText("Ad account")).toBeDisabled();
     fireEvent.click(button);
-    await screen.findByText("Saving selection…");
+    await screen.findByText("Finishing Meta setup…");
     await waitFor(() => expect(write).toHaveBeenCalledOnce());
     const { meta } = connectedResponse();
     await act(async () =>
@@ -251,7 +248,7 @@ describe("Provider connections", () => {
     ).toBeInTheDocument();
     const meta = screen.getByRole("region", { name: "Meta" });
     expect(within(meta).getByText("Pineapple Ads")).toBeInTheDocument();
-    expect(within(meta).getByText("Pineapple Dataset")).toBeInTheDocument();
+    expect(within(meta).getByText("Flywheel Purchases")).toBeInTheDocument();
     expect(within(meta).getByText("USD")).toBeInTheDocument();
     expect(within(meta).getByText("America/Denver")).toBeInTheDocument();
     expect(screen.getByText(/Active since/)).toBeInTheDocument();
@@ -398,7 +395,7 @@ describe("Provider connections", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Retry connections" }),
     );
-    expect(await screen.findByText("Pineapple Dataset")).toBeInTheDocument();
+    expect(await screen.findByText("Flywheel Purchases")).toBeInTheDocument();
   });
 
   it("shows a safe decoding error rather than fake data", async () => {
@@ -411,7 +408,7 @@ describe("Provider connections", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("requires both choices, saves IDs, and displays confirmed assets", async () => {
+  it("requires an account choice, sends only its ID, and displays the provisioned dataset", async () => {
     const fetcher = vi.fn(selectionFetcher());
     renderConnections(fetcher);
     const account = await screen.findByLabelText("Ad account");
@@ -419,12 +416,7 @@ describe("Provider connections", () => {
       screen.getByRole("button", { name: "Save selection" }),
     ).toBeDisabled();
     fireEvent.change(account, { target: { value: "act_123" } });
-    expect(
-      screen.getByRole("button", { name: "Save selection" }),
-    ).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Dataset"), {
-      target: { value: "456" },
-    });
+    expect(screen.queryByLabelText("Dataset")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save selection" }));
     expect(
       await screen.findByText("Meta selection saved."),
@@ -437,32 +429,130 @@ describe("Provider connections", () => {
     )!;
     expect(JSON.parse(String(call[1]?.body))).toEqual({
       ad_account_id: "act_123",
-      dataset_id: "456",
     });
   });
 
-  it.each(["ad_accounts", "datasets"])(
-    "explains empty %s and disables save",
-    async (emptyField) => {
-      const response = connectedResponse();
-      const fallback = selectionFetcher();
-      renderConnections((input, init) =>
-        String(input).endsWith("/assets")
-          ? Promise.resolve(
-              jsonResponse({
-                ad_accounts: [response.meta.ad_account],
-                datasets: [response.meta.dataset],
-                [emptyField]: [],
-              }),
-            )
-          : fallback(input, init),
-      );
-      expect(await screen.findByText(/No selectable/)).toBeInTheDocument();
+  it("explains empty ad accounts and disables save", async () => {
+    const fallback = selectionFetcher();
+    renderConnections((input, init) =>
+      String(input).endsWith("/assets")
+        ? Promise.resolve(jsonResponse({ ad_accounts: [] }))
+        : fallback(input, init),
+    );
+    expect(await screen.findByText(/No selectable/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save selection" }),
+    ).toBeDisabled();
+  });
+
+  it("automatically sets up the sole account, shows progress, and ignores parent rerenders", async () => {
+    const pending = deferredResponse();
+    const fallback = mockFetcher("single-account");
+    const fetcher = vi.fn<Fetch>((input, init) =>
+      String(input).endsWith("/selection")
+        ? pending.promise
+        : fallback(input, init),
+    );
+    const session = testSession();
+    const view = renderConnections(fetcher, { session });
+    expect(
+      await screen.findByText("Finishing Meta setup…"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    view.rerender(
+      <App fetcher={fetcher} session={session} signIn={<p>Clerk sign in</p>} />,
+    );
+    await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Save selection" }),
-      ).toBeDisabled();
-    },
-  );
+        fetcher.mock.calls.filter(([path]) =>
+          String(path).endsWith("/selection"),
+        ),
+      ).toHaveLength(1),
+    );
+    await act(async () =>
+      pending.resolve(errorResponse(503, "provider_unavailable")),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Retry setup" }),
+    ).toBeInTheDocument();
+  });
+
+  it("retries saved delivery setup without login or dataset selection", async () => {
+    const fetcher = vi.fn(mockFetcher("delivery-authorization"));
+    renderConnections(fetcher);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry setup" }));
+    expect(
+      await screen.findByText("Meta selection saved."),
+    ).toBeInTheDocument();
+    const writes = fetcher.mock.calls.filter(([path]) =>
+      String(path).endsWith("/selection"),
+    );
+    expect(writes).toHaveLength(2);
+    for (const [, init] of writes)
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ad_account_id: "act_123",
+      });
+    expect(
+      fetcher.mock.calls.some(([path]) =>
+        /\/(authorize|assets)$/.test(String(path)),
+      ),
+    ).toBe(false);
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("Flywheel Purchases")).toBeInTheDocument();
+  });
+
+  it("offers reconnect when the saved setup account is inaccessible", async () => {
+    const fallback = mockFetcher("delivery-authorization");
+    renderConnections((input, init) =>
+      String(input).endsWith("/selection")
+        ? Promise.resolve(errorResponse(409, "asset_unavailable"))
+        : fallback(input, init),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Reconnect Meta" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry setup" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not rerun setup for an already connected account", async () => {
+    const fetcher = vi.fn(mockFetcher());
+    renderConnections(fetcher);
+    await screen.findByText("Flywheel Purchases");
+    expect(
+      fetcher.mock.calls.some(([path]) =>
+        /\/(selection|assets)$/.test(String(path)),
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores an automatic setup result after leaving Connections", async () => {
+    const pending = deferredResponse();
+    const fallback = mockFetcher("single-account");
+    const fetcher = vi.fn<Fetch>((input, init) =>
+      String(input).endsWith("/selection")
+        ? pending.promise
+        : fallback(input, init),
+    );
+    const view = renderConnections(fetcher);
+    await screen.findByText("Finishing Meta setup…");
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([path]) =>
+          String(path).endsWith("/selection"),
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
+    await act(async () =>
+      pending.resolve(errorResponse(401, "unauthenticated")),
+    );
+    expect(view.session.signOut).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("heading", { name: "Overview" }),
+    ).toBeInTheDocument();
+  });
 
   it.each([
     [409, "connection_not_ready", /needs to be reconnected/],
@@ -534,7 +624,7 @@ describe("Provider connections", () => {
     expect(
       await screen.findByRole("button", { name: "Retry connections" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Pineapple Dataset")).toBeInTheDocument();
+    expect(screen.getByText("Flywheel Purchases")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Save selection" }),
     ).not.toBeInTheDocument();
@@ -591,13 +681,13 @@ describe("Provider connections", () => {
     view.rerender(
       <App session={second} fetcher={fetcher} signIn={<p>Clerk sign in</p>} />,
     );
-    await screen.findByText("Pineapple Dataset");
+    await screen.findByText("Flywheel Purchases");
     await act(async () =>
       pending.resolve(errorResponse(401, "unauthenticated")),
     );
     expect(first.signOut).not.toHaveBeenCalled();
     expect(second.signOut).not.toHaveBeenCalled();
-    expect(screen.getByText("Pineapple Dataset")).toBeInTheDocument();
+    expect(screen.getByText("Flywheel Purchases")).toBeInTheDocument();
   });
 
   it.each(["navigate", "sign-out"])(
@@ -639,7 +729,7 @@ describe("Provider connections", () => {
     renderConnections(mockFetcher(), {
       search: "?start_date=2026-09-01&end_date=2026-09-30",
     });
-    await screen.findByText("Pineapple Dataset");
+    await screen.findByText("Flywheel Purchases");
     fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(window.location.search).toContain("start_date=2026-09-01");
     expect(screen.getByRole("heading", { name: "Overview" })).toHaveFocus();
@@ -649,6 +739,6 @@ describe("Provider connections", () => {
     expect(
       await screen.findByRole("heading", { name: "Connections" }),
     ).toHaveFocus();
-    expect(await screen.findByText("Pineapple Dataset")).toBeInTheDocument();
+    expect(await screen.findByText("Flywheel Purchases")).toBeInTheDocument();
   });
 });

@@ -65,10 +65,40 @@ export function connectedResponse() {
         currency: "USD",
         timezone: "America/Denver",
       },
-      dataset: { id: "456", name: "Pineapple Dataset" },
+      dataset: { id: "456", name: "Flywheel Purchases" },
       last_reported_at: "2026-10-02T18:30:00Z",
       reporting_status: "current",
     },
     tracking: { status: "active", started_at: "2026-10-01T16:00:00Z" },
+  };
+}
+
+export function dashboardResponse() {
+  return {
+    date_range: {
+      start_date: "2026-09-01",
+      end_date: "2026-09-30",
+      timezone: "America/Denver",
+    },
+    meta: {
+      status: "current",
+      spend: { amount_minor: 240000, currency: "USD" },
+      attributed_revenue: { amount_minor: 780000, currency: "USD" },
+      roas: 3.25,
+      last_refreshed_at: "2026-10-02T18:30:00Z",
+      attribution_setting: "7-day click, 1-day view",
+      reporting_date_basis: "impression",
+    },
+    square: {
+      status: "current",
+      completed_payment_value: { amount_minor: 925000, currency: "USD" },
+      sent_payment_value: { amount_minor: 795000, currency: "USD" },
+      coverage_percent: 85.95,
+      sent_payment_count: 64,
+      unmatched_payment_count: 10,
+      unmatched_payment_value: { amount_minor: 130000, currency: "USD" },
+      delivery_attention_count: 0,
+      last_synced_at: "2026-10-02T19:00:00Z",
+    },
   };
 }

@@ -20,8 +20,8 @@ export const UtcTimestamp = Schema.String.pipe(
     );
   }),
 );
-const Currency = Schema.String.pipe(Schema.pattern(/^[A-Z]{3}$/));
-const Timezone = Schema.String.pipe(
+export const Currency = Schema.String.pipe(Schema.pattern(/^[A-Z]{3}$/));
+export const Timezone = Schema.String.pipe(
   Schema.filter((value) => {
     try {
       new Intl.DateTimeFormat("en", { timeZone: value });
@@ -55,7 +55,10 @@ export const ConnectionsSchema = Schema.Struct({
     sync_status: SyncStatus,
   }),
   meta: Schema.Struct({
-    status: Schema.Union(ProviderStatus, Schema.Literal("selection_required")),
+    status: Schema.Union(
+      ProviderStatus,
+      Schema.Literal("selection_required", "delivery_authorization_required"),
+    ),
     ad_account: Schema.NullOr(AdAccountSchema),
     dataset: Schema.NullOr(DatasetSchema),
     last_reported_at: Schema.NullOr(UtcTimestamp),
@@ -74,7 +77,6 @@ export const ConnectionsSchema = Schema.Struct({
 });
 export const AssetsSchema = Schema.Struct({
   ad_accounts: Schema.Array(AdAccountSchema),
-  datasets: Schema.Array(DatasetSchema),
 });
 export const SelectionSchema = Schema.Struct({
   status: Schema.Literal("connected"),

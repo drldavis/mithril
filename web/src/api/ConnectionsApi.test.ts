@@ -42,14 +42,13 @@ describe("Connections API HTTP contract", () => {
       );
     },
   );
-  it("reads assets and writes only the selected IDs", async () => {
+  it("reads accounts without a dataset list and writes only the selected account ID", async () => {
     const { meta } = connectedResponse();
     const fetcher = vi
       .fn<Fetch>()
       .mockResolvedValueOnce(
         jsonResponse({
           ad_accounts: [meta.ad_account],
-          datasets: [meta.dataset],
         }),
       )
       .mockResolvedValueOnce(
@@ -63,14 +62,12 @@ describe("Connections API HTTP contract", () => {
     expect(
       (await Effect.runPromise(api.assets("token"))).ad_accounts[0].id,
     ).toBe("act_123");
-    await Effect.runPromise(
-      api.select({ ad_account_id: "act_123", dataset_id: "456" }, "token"),
-    );
+    await Effect.runPromise(api.select({ ad_account_id: "act_123" }, "token"));
     expect(fetcher).toHaveBeenLastCalledWith(
       "/api/v1/connections/meta/selection",
       {
         method: "PUT",
-        body: JSON.stringify({ ad_account_id: "act_123", dataset_id: "456" }),
+        body: JSON.stringify({ ad_account_id: "act_123" }),
         headers: {
           Authorization: "Bearer token",
           "Content-Type": "application/json",
@@ -100,6 +97,13 @@ describe("Connections API HTTP contract", () => {
     expect(Either.isLeft(result) && result.left._tag).toBe(expected);
   });
   it.each([
+    {
+      ...connectedResponse(),
+      square: {
+        ...connectedResponse().square,
+        status: "delivery_authorization_required",
+      },
+    },
     {
       ...connectedResponse(),
       square: { ...connectedResponse().square, status: "selection_required" },

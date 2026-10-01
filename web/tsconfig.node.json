@@ -14,6 +14,10 @@
     "eslint.config.js",
     "mocks/vitePlugin.ts",
     "mocks/api.ts",
-    "mocks/fixtures.ts"
+    "mocks/fixtures.ts",
+    "src/dates.ts",
+    "src/api/dashboardSchemas.ts",
+    "src/api/paymentIssueSchemas.ts",
+    "src/api/connectionSchemas.ts"
   ]
 }

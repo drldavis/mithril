@@ -18,11 +18,15 @@ The Go executables and Vite load `.env.local` directly for local development. Ex
 
 ## Frontend development with HTTP mocks
 
-Run `npm run dev:mock --prefix web` to preview provider connections without running Go or PostgreSQL. Open the local URL printed by Vite and sign in through the real Clerk development instance. The existing Clerk publishable key in the root `.env.local` and a user with exactly one Organization membership are still required. This mode does not provide a fake login or bypass the organization gate.
+Run `npm run dev:mock --prefix web` to preview provider connections, Overview, and payment review without running Go or PostgreSQL. Open the local URL printed by Vite and sign in through the real Clerk development instance. The existing Clerk publishable key in the root `.env.local` and a user with exactly one Organization membership are still required. This mode does not provide a fake login or bypass the organization gate.
 
-The Vite development server responds to application HTTP requests with synthetic Pineapple Carpet Cleaning data, including `/api/v1/me`. Provider authorization navigates back to the local Connections page using a simulated success URL; no Square or Meta credentials are requested. Choosing Meta assets updates the synthetic connection for that server session. The UI and Effect clients use the same requests and runtime decoding as the real backend.
+The Vite development server responds to application HTTP requests with synthetic Pineapple Carpet Cleaning data, including `/api/v1/me`. Provider authorization navigates back to the local Connections page using a simulated success URL; no Square or Meta credentials are requested. Selecting an ad account updates the synthetic connection for that server session. The UI and Effect clients use the same requests and runtime decoding as the real backend.
 
-Select a scenario before starting the server, for example:
+The merged backend implements `/me` and all connection endpoints. Dashboard and payment-issue projections are still pending. To develop against **live connections with synthetic reporting**, start the Go backend and run `npm run dev:reporting-mock --prefix web`. This explicit mode intercepts only `/api/v1/dashboard` and `/api/v1/payment-issues`; `/me`, connection reads, authorization, assets, and selection go to `VITE_API_ORIGIN`, including real errors. Reporting fixtures are independent of live connection state and must not be treated as actual business results. Ordinary `npm run dev --prefix web` uses the real backend for every request.
+
+Meta setup follows the current contract: choose an ad account only when several are available, automatically submit the only account, and display the backend-created Flywheel Purchases dataset. Incomplete delivery authorization retries the saved account without another login; inaccessible accounts offer reconnection.
+
+Select a scenario before starting either mock server, for example:
 
 ```sh
 MITHRIL_MOCK_SCENARIO=setup npm run dev:mock --prefix web
@@ -33,13 +37,26 @@ MITHRIL_MOCK_SCENARIO=setup npm run dev:mock --prefix web
 | `current` (default) | Both providers connected, with deterministic freshness and active tracking. |
 | `setup` | Disconnected providers; exercise both authorization returns and Meta selection. |
 | `reauthorization` | Both providers need reconnection. |
-| `empty-assets` | Meta is authorized but has no selectable assets. |
+| `empty-assets` | Meta is authorized but has no selectable ad accounts. |
+| `single-account` | Automatically completes setup for the only available ad account. |
+| `delivery-authorization` | Saved dataset setup fails provisioning once; Retry setup succeeds without login. |
 | `provider-unavailable` | The first authorization request fails temporarily; retry succeeds. |
-| `malformed-response` | Connection decoding fails safely. |
+| `malformed-response` | Connection, dashboard, and payment response decoding fail safely. |
+| `stale` / `square-stale` | One source is stale while the other remains current. |
+| `partial-unavailable` / `square-unavailable` | One source is unavailable while the other remains usable. |
+| `unavailable` | Both reporting sources are unavailable. |
+| `zero-spend` | No ad spend with nonzero attributed revenue; no numeric ROAS. |
+| `empty` | Zero totals and no payment issues. |
+| `delivery-attention` | Three delivery issues, included in completed but not sent value. |
+| `page-error` | The first later payment page fails; retry recovers without losing rows. |
 
 Restart the server to reset synthetic changes or select a different scenario. This is local, synthetic data shared by browser tabs using that mock server; it is not a tenant authorization service. The server binds to loopback. Real Clerk requests are never mocked.
 
-Use `npm run dev --prefix web` to return to the real API proxy. Mock behavior exists only in the explicitly selected Vite development mode; production has no fallback to fixtures. A build using `--mode mock` is rejected. Run `npm run verify:mock-boundary --prefix web` to verify production artifact exclusion, mock-build rejection, explicit mock responses, and propagation of an ordinary backend failure without fixtures. The check creates temporary output and loopback servers and cleans them up afterward.
+Overview defaults to the last 30 completed calendar days in the selected Meta account timezone, or the browser timezone when unavailable. Applied dates stay in the URL. Custom dates affect reporting only after Apply. Payment review uses the same dates and the reporting timezone; direct entry loads that context, with explicitly labeled UTC on failure. Money is formatted using each currency's minor-unit precision. Meta attribution and Square coverage are independent measurements.
+
+Reporting fixtures scale money deterministically to the inclusive date range and place payment completion timestamps within it. The 30-day `current` fixture matches the contract's sample totals. Mock pagination returns up to five rows per page (within the requested limit), so ten unmatched payments exercise Load more. Restarting resets the one-time `page-error` failure. These behaviors remain entirely at the development HTTP boundary.
+
+Use `npm run dev --prefix web` to return to the real API proxy. Mock behavior exists only in the explicitly selected Vite development mode; production has no fallback to fixtures. Builds using `--mode mock` or `--mode reporting-mock` are rejected. Run `npm run verify:mock-boundary --prefix web` to verify production artifact exclusion, mock-build rejection, explicit full/reporting-only mock responses, live connection passthrough, and propagation of an ordinary backend failure without fixtures. The check creates temporary output and loopback servers and cleans them up afterward.
 
 ## Worktrunk
 
@@ -156,8 +173,7 @@ attempts and selection metadata; `000005` retains the old setup column while a
 previous release may still be serving; `000006` records the OAuth purpose and
 token type. Tokens use the foundation's encrypted credential service. Setup
 requests for the same Meta business are serialized. Retries reuse the saved
-dataset or recover one by name. Reconnection preserves the selected account
-and dataset.
+dataset or recover one by name. Reconnection clears the selected account so access can be chosen again; setup reuses the Flywheel dataset.
 
 Connection reads report locally known expiry and the last observed authorization
 state. Asset operations inspect the token, detect revocation or missing grants,

@@ -6,14 +6,16 @@ import { defineConfig } from "vitest/config";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
 export default defineConfig(async ({ command, mode }) => {
-  if (command === "build" && mode === "mock") {
+  const mockMode = mode === "mock" || mode === "reporting-mock";
+  if (command === "build" && mockMode) {
     throw new Error("Mock mode is only available for the development server");
   }
   const mockPlugins =
-    command === "serve" && mode === "mock"
+    command === "serve" && mockMode
       ? [
           (await import("./mocks/vitePlugin.ts")).mockApiPlugin(
             process.env.MITHRIL_MOCK_SCENARIO,
+            mode === "reporting-mock",
           ),
         ]
       : [];

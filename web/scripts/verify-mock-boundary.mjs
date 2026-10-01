@@ -12,6 +12,7 @@ const temporaryDirectory = await mkdtemp(join(tmpdir(), "mithril-mock-check-"));
 const marker = "MITHRIL_DEVELOPMENT_HTTP_FIXTURES";
 let liveServer;
 let mockServer;
+let reportingServer;
 const backend = createHttpServer((_request, response) => {
   response.writeHead(503, { "Content-Type": "application/json" });
   response.end(
@@ -54,6 +55,14 @@ try {
     build({ ...config, mode: "mock", build: { outDir: temporaryDirectory } }),
     /Mock mode is only available/,
   );
+  await assert.rejects(
+    build({
+      ...config,
+      mode: "reporting-mock",
+      build: { outDir: temporaryDirectory },
+    }),
+    /Mock mode is only available/,
+  );
   await new Promise((resolve, reject) => {
     backend.once("error", reject);
     backend.listen(0, "127.0.0.1", resolve);
@@ -89,10 +98,54 @@ try {
     (await mockResponse.json()).tenant.name,
     "Pineapple Carpet Cleaning",
   );
+  reportingServer = await createServer({
+    ...config,
+    mode: "reporting-mock",
+    server: { port: 0, proxy: { "/api": upstream } },
+  });
+  await reportingServer.listen();
+  for (const [path, method, body] of [
+    ["/api/v1/me", "GET"],
+    ["/api/v1/connections", "GET"],
+    ["/api/v1/connections/meta/assets", "GET"],
+    ["/api/v1/connections/meta/authorize", "POST", "{}"],
+    ["/api/v1/connections/square/authorize", "POST", "{}"],
+    [
+      "/api/v1/connections/meta/selection",
+      "PUT",
+      '{"ad_account_id":"act_123"}',
+    ],
+  ]) {
+    const response = await globalThis.fetch(
+      new URL(path, reportingServer.resolvedUrls.local[0]),
+      {
+        method,
+        body,
+        headers: {
+          Authorization: "Bearer boundary-check",
+          "Content-Type": "application/json",
+        },
+      },
+    );
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("X-Mithril-Mock"), null);
+  }
+  for (const path of ["dashboard", "payment-issues"]) {
+    const response = await globalThis.fetch(
+      new URL(
+        `/api/v1/${path}?start_date=2026-09-01&end_date=2026-09-30&category=unmatched`,
+        reportingServer.resolvedUrls.local[0],
+      ),
+      { headers: { Authorization: "Bearer boundary-check" } },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Mithril-Mock"), marker);
+  }
   console.log(
-    "Verified: explicit HTTP mocks, production exclusion, mock-build rejection, and no live fallback.",
+    "Verified: live connections with reporting-only mocks, explicit HTTP mocks, production exclusion, mock-build rejection, and no live fallback.",
   );
 } finally {
+  await reportingServer?.close();
   await mockServer?.close();
   await liveServer?.close();
   await new Promise((resolve) => backend.close(resolve));

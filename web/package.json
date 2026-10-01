@@ -12,6 +12,7 @@
     "test": "vitest run",
     "typecheck": "tsc -b --pretty false",
     "dev:mock": "vite --mode mock",
+    "dev:reporting-mock": "vite --mode reporting-mock",
     "verify:mock-boundary": "node scripts/verify-mock-boundary.mjs"
   },
   "dependencies": {

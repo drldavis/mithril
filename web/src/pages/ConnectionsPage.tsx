@@ -22,6 +22,7 @@ const statusLabels = {
   connected: "Connected",
   needs_reauthorization: "Reconnect required",
   selection_required: "Selection required",
+  delivery_authorization_required: "Setup incomplete",
 };
 const freshnessLabels = {
   not_started: "Not started",
@@ -51,6 +52,15 @@ export function ConnectionsPage({
       cancel();
     };
   }, [reload, cancel]);
+
+  const onSaved = useCallback(
+    (selection: MetaSelection) => {
+      setConfirmedSelection(selection);
+      setSelectionSaved(true);
+      reload();
+    },
+    [reload],
+  );
 
   const resultMessage = authorizationResult(search);
   const data = connection.data;
@@ -114,7 +124,7 @@ export function ConnectionsPage({
               <dt>Ad account</dt>
               <dd>{meta.ad_account?.name ?? "Not selected"}</dd>
               <dt>Dataset</dt>
-              <dd>{meta.dataset?.name ?? "Not selected"}</dd>
+              <dd>{meta.dataset?.name ?? "Created during setup"}</dd>
               {meta.ad_account && (
                 <>
                   <dt>Currency</dt>
@@ -143,16 +153,18 @@ export function ConnectionsPage({
                 authorizeNavigation={authorizeNavigation}
               />
             )}
-            {meta.status === "selection_required" && (
-              <MetaAssetSelection
+            {(meta.status === "selection_required" ||
+              meta.status === "delivery_authorization_required") && (
+              <MetaSetup
                 api={api}
                 access={access}
                 authorizeNavigation={authorizeNavigation}
-                onSaved={(selection) => {
-                  setConfirmedSelection(selection);
-                  setSelectionSaved(true);
-                  reload();
-                }}
+                savedAccount={
+                  meta.status === "delivery_authorization_required"
+                    ? meta.ad_account
+                    : null
+                }
+                onSaved={onSaved}
               />
             )}
           </section>
@@ -214,58 +226,146 @@ function AuthorizeButton({
   );
 }
 
-function MetaAssetSelection({
+function MetaSetup({
   api,
   access,
   authorizeNavigation,
+  savedAccount,
   onSaved,
 }: {
   readonly api: ConnectionsApi;
   readonly access: ApiAccess;
   readonly authorizeNavigation: (url: string) => void;
+  readonly savedAccount: Connections["meta"]["ad_account"];
   readonly onSaved: (selection: MetaSelection) => void;
 }) {
   const assets = useApiRequest<MetaAssets>(access);
   const selection = useApiRequest<MetaSelection>(access);
   const { run: loadAssets, cancel: cancelAssets } = assets;
+  const {
+    run: saveSelection,
+    cancel: cancelSelection,
+    reset: resetSelection,
+  } = selection;
   const [adAccountId, setAdAccountId] = useState("");
-  const [datasetId, setDatasetId] = useState("");
-  const { reset: resetSelection } = selection;
+  const save = useCallback(
+    (id: string) => {
+      void saveSelection(
+        (token, signal) => api.select({ ad_account_id: id }, token, signal),
+        onSaved,
+      );
+    },
+    [api, saveSelection, onSaved],
+  );
+  const savedAccountId = savedAccount?.id;
   const reload = useCallback(() => {
     setAdAccountId("");
-    setDatasetId("");
     resetSelection();
-    void loadAssets(api.assets);
-  }, [api, loadAssets, resetSelection]);
+    if (savedAccountId) {
+      save(savedAccountId);
+      return;
+    }
+    void loadAssets(api.assets, (available) => {
+      if (available.ad_accounts.length === 1) {
+        setAdAccountId(available.ad_accounts[0].id);
+        save(available.ad_accounts[0].id);
+      }
+    });
+  }, [api, loadAssets, resetSelection, savedAccountId, save]);
   useEffect(() => {
     const timer = window.setTimeout(reload, 0);
     return () => {
       window.clearTimeout(timer);
       cancelAssets();
+      cancelSelection();
     };
-  }, [reload, cancelAssets]);
+  }, [reload, cancelAssets, cancelSelection]);
 
   const error = selection.error ?? assets.error;
   const needsReconnect = error?._tag === "ConnectionNotReady";
   const assetUnavailable = selection.error?._tag === "AssetUnavailable";
-  const loading = assets.status === "loading" || assets.status === "idle";
-  const empty =
-    assets.data &&
-    (assets.data.ad_accounts.length === 0 || assets.data.datasets.length === 0);
+  const loading =
+    !savedAccount && (assets.status === "loading" || assets.status === "idle");
   const saving = selection.status === "loading";
+  const accounts = assets.data?.ad_accounts;
+  const automaticAccount =
+    savedAccount ?? (accounts?.length === 1 ? accounts[0] : null);
+  const retrySetup = automaticAccount !== null && !assetUnavailable;
+  let retry: (() => void) | undefined = reload;
+  if (retrySetup) retry = () => save(automaticAccount.id);
+  if (needsReconnect || saving || (assetUnavailable && savedAccount))
+    retry = undefined;
   return (
     <div className="asset-selection">
-      <h3>Choose your Meta assets</h3>
+      <h3>Finish Meta setup</h3>
       <p className="muted">
-        Select the ad account and dataset used for delivery and reporting.
+        Flywheel creates or reuses the Flywheel Purchases dataset and connects
+        it to your ad account.
       </p>
-      {loading && <p role="status">Loading available assets…</p>}
+      {loading && <p role="status">Loading available ad accounts…</p>}
+      {saving && <p role="status">Finishing Meta setup…</p>}
       <RequestError
         error={error}
-        onRetry={needsReconnect || saving ? undefined : reload}
-        retryLabel="Reload choices"
+        onRetry={retry}
+        retryLabel={retrySetup ? "Retry setup" : "Reload choices"}
       />
-      {needsReconnect ? (
+      {automaticAccount && <p>Setting up {automaticAccount.name}.</p>}
+      {accounts?.length === 0 && (
+        <p className="notice">
+          No selectable ad accounts are available. Check access in Meta, then
+          reload the choices.
+        </p>
+      )}
+      {!needsReconnect && accounts && !automaticAccount && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (
+              !adAccountId ||
+              saving ||
+              loading ||
+              assetUnavailable ||
+              assets.status === "error"
+            )
+              return;
+            save(adAccountId);
+          }}
+        >
+          <label htmlFor="ad-account">Ad account</label>
+          <select
+            id="ad-account"
+            required
+            value={assetUnavailable ? "" : adAccountId}
+            disabled={saving || loading || assetUnavailable}
+            onChange={(event) => setAdAccountId(event.target.value)}
+          >
+            <option value="">Select an ad account</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name} ({account.currency}, {account.timezone})
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={
+              !adAccountId ||
+              saving ||
+              loading ||
+              assetUnavailable ||
+              assets.status === "error"
+            }
+          >
+            Save selection
+          </button>
+        </form>
+      )}
+      {!loading && !saving && !error && !automaticAccount && (
+        <button type="button" className="quiet-button" onClick={reload}>
+          Reload choices
+        </button>
+      )}
+      {!loading && !saving && (
         <AuthorizeButton
           provider="meta"
           reconnect
@@ -273,93 +373,6 @@ function MetaAssetSelection({
           access={access}
           authorizeNavigation={authorizeNavigation}
         />
-      ) : (
-        <>
-          {empty && (
-            <p className="notice">
-              No selectable{" "}
-              {assets.data?.ad_accounts.length === 0
-                ? "ad accounts"
-                : "datasets"}{" "}
-              are available. Check access in Meta, then reload the choices.
-            </p>
-          )}
-          {assets.data && (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (
-                  !adAccountId ||
-                  !datasetId ||
-                  saving ||
-                  loading ||
-                  assetUnavailable ||
-                  assets.status === "error"
-                )
-                  return;
-                void selection.run(
-                  (token, signal) =>
-                    api.select(
-                      { ad_account_id: adAccountId, dataset_id: datasetId },
-                      token,
-                      signal,
-                    ),
-                  onSaved,
-                );
-              }}
-            >
-              <label htmlFor="ad-account">Ad account</label>
-              <select
-                id="ad-account"
-                required
-                value={assetUnavailable ? "" : adAccountId}
-                disabled={saving || loading || assetUnavailable}
-                onChange={(event) => setAdAccountId(event.target.value)}
-              >
-                <option value="">Select an ad account</option>
-                {assets.data.ad_accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name} ({account.currency}, {account.timezone})
-                  </option>
-                ))}
-              </select>
-              <label htmlFor="dataset">Dataset</label>
-              <select
-                id="dataset"
-                required
-                value={assetUnavailable ? "" : datasetId}
-                disabled={saving || loading || assetUnavailable}
-                onChange={(event) => setDatasetId(event.target.value)}
-              >
-                <option value="">Select a dataset</option>
-                {assets.data.datasets.map((dataset) => (
-                  <option key={dataset.id} value={dataset.id}>
-                    {dataset.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                disabled={
-                  !adAccountId ||
-                  !datasetId ||
-                  saving ||
-                  loading ||
-                  assetUnavailable ||
-                  assets.status === "error"
-                }
-              >
-                Save selection
-              </button>
-              {saving && <p role="status">Saving selection…</p>}
-            </form>
-          )}
-          {!loading && !saving && !error && (
-            <button type="button" className="quiet-button" onClick={reload}>
-              Reload choices
-            </button>
-          )}
-        </>
       )}
     </div>
   );
@@ -379,6 +392,6 @@ function authorizationResult(search: string) {
   if (provider === "square" && result === "connected")
     return "Returned from Square authorization. Connection status is shown below.";
   if (provider === "meta" && result === "authorized")
-    return "Returned from Meta authorization. Choose your assets if setup is required.";
+    return "Returned from Meta authorization. Setup progress is shown below.";
   return null;
 }

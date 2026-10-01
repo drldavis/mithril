@@ -6,6 +6,19 @@ Implement the frontend for Kevin at Pineapple Carpet Cleaning to connect Square/
 
 Only frontend code, frontend configuration/documentation, and pipeline tracking change. Do not modify Go, migrations, backend routes, or `docs/api.md`. No disconnect, provider sync/refresh action, tracking activation, delivery retry action, connected-account settings editor, manual attribution, refund/net accounting, campaign breakdown, general delivery log, authentication bypass, or production fixture fallback.
 
+## Main-integration amendment — 2026-10-01
+
+The user requested fetching and merging main before the approved step-2 commit, and applying newly available backend work. Merge `bfda673` incorporates `origin/main` at `3975c3d`. The merged `docs/api.md` supersedes the older Meta asset-selection decisions repeated below:
+
+- Meta adds `delivery_authorization_required`; Square still rejects Meta setup statuses.
+- Assets returns only `ad_accounts`; selection sends only `ad_account_id`. The backend creates or reuses the Flywheel Purchases dataset and returns it with the confirmed selection. No dataset picker.
+- Automatically submit exactly one available account and show setup progress. Multiple accounts require an explicit choice. Connected accounts never rerun setup. Retry saved delivery authorization without another login, and offer reconnect if access is lost. Keep cancellation, current-session checks, confirmed-success handling, and safe errors.
+- Remove the superseded upstream standalone provider components/tests after transferring their contract behaviors into the typed Connections page and visible-behavior tests. Preserve the approved shell.
+- `/me` and all connection endpoints now exist; reporting endpoints do not. Add explicit development `reporting-mock` mode that mocks only dashboard/issues, leaving all context and connection calls on the backend proxy. Keep full mock mode for isolated development. Reject production builds of either mock mode and verify passthrough of real connection errors. No component branches or production fallbacks.
+- Extend step 2 to include this contract reconciliation, fixture/client tests for the new wire shapes, single-account setup, saved-selection retries, inaccessible-account recovery, connected no-op, and canceled automatic setup. Freeze the reporting test clock so custom-date tests do not depend on today's date.
+
+These amendments come directly from the requested upstream integration; remaining reporting/interface scope and the two planned implementation commits are unchanged. Backend files are merged from main only, with no authored Go, route, or migration changes. Reverify the integrated frontend and run the second cold step-2 review before the already-approved commit, then the whole-feature integration review.
+
 ## Existing foundation and approved decisions
 
 The existing app contains `App` -> `AuthenticationGate` -> `ProtectedShell`, real Clerk sign-in and single-organization activation, `/api/v1/me` via Effect with runtime decoding, and local CSS. The current shell only shows tenant name and sign-out. Vitest/Testing Library provide 19 passing baseline tests. Preserve authentication behavior, including sign-out failure recovery and ignoring obsolete session responses.

@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { mockFetcher } from "../test/http";
 import { ClerkApplication } from "./ClerkApplication";
 
 const clerk = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ describe("ClerkApplication", () => {
   });
 
   afterEach(() => {
+    window.history.replaceState(null, "", "/");
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
@@ -69,17 +71,21 @@ describe("ClerkApplication", () => {
     clerk.useOrganizationList.mockReturnValue(
       organizationList([membership("organization-current")]),
     );
-    fetcher.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          user: { id: "fd54e220-0a66-46f0-8c5e-027a3bb0b8e5" },
-          tenant: {
-            id: "b7e74a9b-392f-43d8-8659-181105614297",
-            name: "Dev",
-          },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    const response = new Response(
+      JSON.stringify({
+        user: { id: "fd54e220-0a66-46f0-8c5e-027a3bb0b8e5" },
+        tenant: {
+          id: "b7e74a9b-392f-43d8-8659-181105614297",
+          name: "Dev",
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+    const fallback = mockFetcher();
+    fetcher.mockImplementation((input, init) =>
+      String(input) === "/api/v1/me"
+        ? Promise.resolve(response.clone())
+        : fallback(input, init),
     );
     const rendered = render(<ClerkApplication />);
     await waitFor(() => expect(setActive).toHaveBeenCalledTimes(1));
@@ -93,7 +99,9 @@ describe("ClerkApplication", () => {
     activeOrganizationId = null;
     rendered.rerender(<ClerkApplication />);
     await waitFor(() => expect(setActive).toHaveBeenCalledTimes(2));
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(
+      fetcher.mock.calls.filter(([path]) => String(path) === "/api/v1/me"),
+    ).toHaveLength(1);
   });
 
   it("ignores an obsolete activation failure after a newer attempt starts", async () => {

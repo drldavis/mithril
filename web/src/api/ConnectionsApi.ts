@@ -35,7 +35,6 @@ export function makeConnectionsApi(fetcher: Fetch = fetch) {
     select: (
       selection: {
         readonly ad_account_id: string;
-        readonly dataset_id: string;
       },
       token: string,
       signal?: AbortSignal,

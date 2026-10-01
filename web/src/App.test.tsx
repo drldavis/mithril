@@ -5,10 +5,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import { App } from "./App";
 import type { Fetch } from "./api/MeApi";
 import type { ClerkSession } from "./auth/ClerkSession";
+
+import { mockFetcher } from "./test/http";
+const reportingFallback = mockFetcher();
+afterEach(() => window.history.replaceState(null, "", "/"));
 
 describe("App", () => {
   it("shows a stable loading state while Clerk loads", () => {
@@ -102,10 +106,15 @@ describe("App", () => {
   });
 
   it("retries a temporary service failure", async () => {
-    const fetcher = vi
-      .fn<Fetch>()
-      .mockResolvedValueOnce(errorResponse(503, "service_unavailable"))
-      .mockResolvedValueOnce(meResponse("Recovered Tenant"));
+    let attempts = 0;
+    const fetcher = vi.fn<Fetch>((input, init) => {
+      if (String(input) !== "/api/v1/me") return reportingFallback(input, init);
+      return Promise.resolve(
+        ++attempts === 1
+          ? errorResponse(503, "service_unavailable")
+          : meResponse("Recovered Tenant"),
+      );
+    });
     renderApplication(fetcher);
 
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
@@ -113,7 +122,9 @@ describe("App", () => {
     expect(
       await screen.findByRole("heading", { name: "Recovered Tenant" }),
     ).toBeInTheDocument();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(
+      fetcher.mock.calls.filter(([path]) => String(path) === "/api/v1/me"),
+    ).toHaveLength(2);
   });
 
   it("shows a safe failure for a malformed success response", async () => {
@@ -155,7 +166,8 @@ describe("App", () => {
   it("reloads for an active identity change and ignores the obsolete response", async () => {
     const firstResponse = deferredResponse();
     const secondResponse = deferredResponse();
-    const fetcher = vi.fn<Fetch>().mockImplementation((_input, init) => {
+    const fetcher = vi.fn<Fetch>().mockImplementation((input, init) => {
+      if (String(input) !== "/api/v1/me") return reportingFallback(input, init);
       const authorization = (init?.headers as Record<string, string>)[
         "Authorization"
       ];
@@ -205,7 +217,8 @@ describe("App", () => {
   it("does not let an obsolete 401 sign out the current identity", async () => {
     const firstResponse = deferredResponse();
     const secondResponse = deferredResponse();
-    const fetcher = vi.fn<Fetch>().mockImplementation((_input, init) => {
+    const fetcher = vi.fn<Fetch>().mockImplementation((input, init) => {
+      if (String(input) !== "/api/v1/me") return reportingFallback(input, init);
       const authorization = (init?.headers as Record<string, string>)[
         "Authorization"
       ];
@@ -279,7 +292,11 @@ function deferredResponse() {
 }
 
 function responseFetcher(response: Response) {
-  return vi.fn<Fetch>().mockResolvedValue(response);
+  return vi.fn<Fetch>((input, init) =>
+    String(input) === "/api/v1/me"
+      ? Promise.resolve(response.clone())
+      : reportingFallback(input, init),
+  );
 }
 
 function errorFetcher(status: number, code: string) {
