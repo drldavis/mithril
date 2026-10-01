@@ -7,9 +7,9 @@ import {
   type ReactNode,
 } from "react";
 import type { ApiFailure } from "../api/ApiError";
-import type { Fetch, MeApi } from "../api/MeApi";
+import type { MeApi } from "../api/MeApi";
 import type { MeResponse } from "../api/schemas";
-import { ProtectedShell } from "../components/ProtectedShell";
+import type { ApiAccess } from "../hooks/useApiRequest";
 import type { ClerkSession } from "./ClerkSession";
 
 type GateState =
@@ -22,18 +22,24 @@ type GateState =
   | { readonly state: "signOutFailed" }
   | { readonly state: "signedOut" };
 
+interface AuthenticatedContent {
+  readonly context: MeResponse;
+  readonly signOut: () => Promise<void>;
+  readonly onAuthFailure: ApiAccess["onAuthFailure"];
+}
+
 interface AuthenticationGateProps {
   readonly meApi: MeApi;
-  readonly fetcher?: Fetch;
   readonly session: ClerkSession;
   readonly signIn: ReactNode;
+  readonly renderContent: (content: AuthenticatedContent) => ReactNode;
 }
 
 export function AuthenticationGate({
   meApi,
-  fetcher,
   session,
   signIn,
+  renderContent,
 }: AuthenticationGateProps) {
   if (!session.isLoaded) {
     return <StatusPanel message="Loading Mithril…" />;
@@ -64,18 +70,18 @@ export function AuthenticationGate({
     <SignedInGate
       key={session.identityKey ?? "signed-in"}
       meApi={meApi}
-      fetcher={fetcher}
       session={session}
       signIn={signIn}
+      renderContent={renderContent}
     />
   );
 }
 
 function SignedInGate({
   meApi,
-  fetcher,
   session,
   signIn,
+  renderContent,
 }: AuthenticationGateProps) {
   const [gateState, setGateState] = useState<GateState>({ state: "loading" });
   const operationGeneration = useRef(0);
@@ -98,6 +104,13 @@ function SignedInGate({
       setGateState({ state: "signedOut" });
     }
   }, [session]);
+
+  const onAuthFailure = useCallback<ApiAccess["onAuthFailure"]>(
+    async (failure) => {
+      await handleFailure(failure, signOut, setGateState);
+    },
+    [signOut],
+  );
 
   const loadContext = useCallback(async () => {
     const generation = ++operationGeneration.current;
@@ -140,14 +153,12 @@ function SignedInGate({
     case "loading":
       return <StatusPanel message="Loading your business…" />;
     case "ready":
-      return (
-        <ProtectedShell
-          tenantName={gateState.context.tenant.name}
-          fetcher={fetcher}
-          session={session}
-          onSignOut={signOut}
-        />
-      );
+      // eslint-disable-next-line react-hooks/refs -- This renders UI; auth callbacks access request refs only when later invoked by events or requests.
+      return renderContent({
+        context: gateState.context,
+        signOut,
+        onAuthFailure,
+      });
     case "forbidden":
       return (
         <StatusPanel message="Your account does not have access to an active organization." />
@@ -194,7 +205,7 @@ async function handleFailure(
     case "ServiceUnavailable":
       setGateState({ state: "unavailable" });
       return;
-    case "UnexpectedResponse":
+    default:
       setGateState({ state: "failed" });
   }
 }
