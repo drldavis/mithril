@@ -31,10 +31,11 @@ type MetaAuthorization struct {
 }
 
 type metaCredential struct {
-	AccessToken        string `json:"access_token"`
-	SubjectID          string `json:"subject_id,omitempty"`
-	TokenType          string `json:"token_type,omitempty"`
-	LegacySystemUserID string `json:"system_user_id,omitempty"`
+	PageGrants         []meta.PageGrant `json:"page_grants,omitempty"`
+	AccessToken        string           `json:"access_token"`
+	SubjectID          string           `json:"subject_id,omitempty"`
+	TokenType          string           `json:"token_type,omitempty"`
+	LegacySystemUserID string           `json:"system_user_id,omitempty"`
 }
 
 type MetaSelection struct {
@@ -132,6 +133,12 @@ func (s *MetaConnectionService) Complete(ctx context.Context, state, binding, co
 	if expired(expiry, s.now()) {
 		return true, ErrConnectionNotReady
 	}
+	pageGrants, pageErr := s.client.PageGrants(ctx, token.AccessToken, inspection.Subject)
+	if pageErr != nil {
+		// Reporting grants are optional for the existing dataset connection.
+		pageGrants = nil
+		slog.WarnContext(ctx, "Meta reporting Page access unavailable")
+	}
 	var business string
 	previous, previousErr := s.connections.GetDeliveryTarget(ctx, tenant)
 	if previousErr == nil {
@@ -155,7 +162,7 @@ func (s *MetaConnectionService) Complete(ctx context.Context, state, binding, co
 		if err := s.credentials.WithStore(txStore).Save(ctx, SaveProviderCredentials{
 			TenantID: tenant, Provider: ProviderMeta, ExternalAccountID: businessID,
 			MetaTokenType: &inspection.Type,
-			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type}, ExpiresAt: expiry,
+			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type, PageGrants: pageGrants}, ExpiresAt: expiry,
 		}); err != nil {
 			return err
 		}
@@ -293,7 +300,7 @@ func (s *MetaConnectionService) provisionDelivery(ctx context.Context, tenant uu
 		if err := s.credentials.WithStore(txStore).Save(ctx, SaveProviderCredentials{
 			TenantID: tenant, Provider: ProviderMeta, ExternalAccountID: &businessID,
 			MetaTokenType: &inspection.Type,
-			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type},
+			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type, PageGrants: credential.PageGrants},
 			ExpiresAt:     inspection.ExpiresAt,
 		}); err != nil {
 			return err

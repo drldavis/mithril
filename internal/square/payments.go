@@ -9,6 +9,16 @@ import (
 )
 
 type Payment struct {
+	IsOfflinePayment      bool      `json:"is_offline_payment"`
+	CreatedAt             time.Time `json:"created_at"`
+	SourceType            string    `json:"source_type"`
+	OfflinePaymentDetails *struct {
+		ClientCreatedAt time.Time `json:"client_created_at"`
+	} `json:"offline_payment_details"`
+	TotalMoney *struct {
+		Amount   *int64 `json:"amount"`
+		Currency string `json:"currency"`
+	} `json:"total_money"`
 	ID          string    `json:"id"`
 	LocationID  string    `json:"location_id"`
 	Status      string    `json:"status"`

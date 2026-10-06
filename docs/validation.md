@@ -222,3 +222,20 @@ Still needs to be answered.
 **What we still need to learn:**
 
 **Next step:**
+
+## Mithril reporting provider checks
+
+Reporting reads paid Facebook/Instagram Instant Form submissions and Square payment/customer evidence. It reads Meta Insights spend only; it does not send conversion events or enable live tracking.
+
+The existing Meta Login for Business configuration must grant `leads_retrieval`, `ads_management`, `ads_read`, `pages_show_list`, `pages_read_engagement`, and `pages_manage_ads` as applicable to the selected account and Page. Confirm the user has Page/ad-account access and any required Leads Access Manager assignment. The callback obtains Page tokens using the extended user grant and stores them inside the existing encrypted credential. Account selection preserves those Page grants when it provisions the system-user token. A missing/failed Page grant does not invalidate dataset setup; reporting must remain unavailable until access is granted through reconnection. Never print tokens or raw lead/customer responses during validation.
+
+Official references: [Meta lead retrieval](https://developers.facebook.com/documentation/ads-commerce/marketing-api/guides/lead-ads/retrieving), [Page token lifetime](https://developers.facebook.com/documentation/facebook-login/guides/access-tokens/get-long-lived), [daily ad Insights](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-account/insights), and [Square payment history](https://developer.squareup.com/reference/square/payments-api/list-payments).
+
+Before claiming live reconciliation, use an authorized populated account to compare:
+
+- Paid lead IDs and submission dates against Meta lead downloads; verify organic/test exclusion and every page.
+- Spend for the same lead-form ads and account-local dates against Ads Manager, including ads with no leads. Current creative association alone does not prove historical form association.
+- Sample matched customers against Square, checking earlier payments, deposits/balances, gross `total_money` including tips, and exact versus uncertain payment timing.
+- Account timezone/currency, all Square locations, and direct contact rechecks after a customer's email/phone is removed.
+
+The currently accessible Meta test account has no lead-generating ads. Empty-account responses are not evidence that populated matching, historical ad classification, or Ads Manager totals reconcile. These live checks remain pending. No live events, account configuration changes, or pilot activation are part of this verification.

@@ -190,7 +190,10 @@ func (c *Client) pages(ctx context.Context, path, fields, token string, visit fu
 		return ErrUnavailable
 	}
 	seen := map[string]bool{}
-	for {
+	for pageNumber := 0; ; pageNumber++ {
+		if pageNumber >= 10000 {
+			return ErrUnavailable
+		}
 		var page struct {
 			Data   []json.RawMessage `json:"data"`
 			Paging json.RawMessage   `json:"paging"`

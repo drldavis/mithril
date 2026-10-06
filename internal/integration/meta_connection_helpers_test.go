@@ -134,6 +134,8 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 			inspection["scopes"] = []string{"ads_management", "business_management"}
 		}
 		writeMetaJSON(w, map[string]any{"data": inspection})
+	case "/v25.0/789/accounts":
+		writeMetaJSON(w, map[string]any{"data": []any{}})
 	case "/v25.0/me":
 		id := "789"
 		if strings.Contains(r.Header.Get("Authorization"), "client-system") {
