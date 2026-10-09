@@ -55,11 +55,25 @@ func (c *Client) PageGrants(ctx context.Context, token, subject string) ([]PageG
 	return grants, nil
 }
 
+// SystemPageGrants always derives Page access from the current system user.
+// Legacy Page grants from a person's login are never a worker fallback.
+func (c *Client) SystemPageGrants(ctx context.Context, token string) ([]PageGrant, error) {
+	inspection, err := c.InspectToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if !inspection.CanReadLeads() {
+		return nil, ErrPermission
+	}
+	return c.PageGrants(ctx, token, inspection.Subject)
+}
+
 type ReportingAd struct {
 	ID                   string
 	CreatedAt, UpdatedAt time.Time
 	CreativeID, PageID   string
 	FormIDs              []string
+	Classification       string
 }
 
 // ListAdsAndCreatives returns current associations, not historical proof.
@@ -78,9 +92,9 @@ func (c *Client) ListAdsAndCreatives(ctx context.Context, token, account string)
 			Creative  struct {
 				ID    string `json:"id"`
 				Story struct {
-					PageID string       `json:"page_id"`
-					Link   creativeLink `json:"link_data"`
-					Video  creativeLink `json:"video_data"`
+					PageID string        `json:"page_id"`
+					Link   *creativeLink `json:"link_data"`
+					Video  *creativeLink `json:"video_data"`
 				} `json:"object_story_spec"`
 			} `json:"creative"`
 		}
@@ -92,9 +106,15 @@ func (c *Client) ListAdsAndCreatives(ctx context.Context, token, account string)
 		if e1 != nil || e2 != nil || updated.Before(created) {
 			return ErrUnavailable
 		}
-		ad := ReportingAd{ID: row.ID, CreatedAt: created, UpdatedAt: updated, CreativeID: row.Creative.ID, PageID: row.Creative.Story.PageID}
+		ad := ReportingAd{Classification: "unknown", ID: row.ID, CreatedAt: created, UpdatedAt: updated, CreativeID: row.Creative.ID, PageID: row.Creative.Story.PageID}
 		forms := map[string]bool{}
-		for _, link := range []creativeLink{row.Creative.Story.Link, row.Creative.Story.Video} {
+		for _, link := range []*creativeLink{row.Creative.Story.Link, row.Creative.Story.Video} {
+			if link == nil {
+				continue
+			}
+			if (strings.HasPrefix(link.Link, "https://") || strings.HasPrefix(link.Link, "http://")) && ValidDatasetID(ad.CreativeID) && ValidDatasetID(ad.PageID) {
+				ad.Classification = "non_form"
+			}
 			if link.CallToAction.Value.FormID != "" {
 				forms[link.CallToAction.Value.FormID] = true
 			}
@@ -111,6 +131,9 @@ func (c *Client) ListAdsAndCreatives(ctx context.Context, token, account string)
 			ad.FormIDs = append(ad.FormIDs, id)
 		}
 		sort.Strings(ad.FormIDs)
+		if len(ad.FormIDs) > 0 {
+			ad.Classification = "form"
+		}
 		if len(ad.FormIDs) > 0 && (!ValidDatasetID(ad.PageID) || !ValidDatasetID(ad.CreativeID)) {
 			return ErrUnavailable
 		}
@@ -134,6 +157,7 @@ func (c *Client) ListAdsAndCreatives(ctx context.Context, token, account string)
 }
 
 type creativeLink struct {
+	Link         string `json:"link"`
 	CallToAction struct {
 		Value struct {
 			FormID string `json:"lead_gen_form_id"`
@@ -163,45 +187,10 @@ func (c *Client) ListAdLeads(ctx context.Context, token, adID string, start, end
 	result := []AdLead{}
 	seen := map[string]AdLead{}
 	err := c.pages(ctx, "/"+adID+"/leads", "id,ad_id,form_id,created_time,is_organic,field_data", token, func(raw json.RawMessage) error {
-		var row struct {
-			ID      string `json:"id"`
-			AdID    string `json:"ad_id"`
-			FormID  string `json:"form_id"`
-			Created string `json:"created_time"`
-			Organic *bool  `json:"is_organic"`
-			Fields  []struct {
-				Name   string   `json:"name"`
-				Values []string `json:"values"`
-			} `json:"field_data"`
-		}
-		if json.Unmarshal(raw, &row) != nil || !ValidDatasetID(row.ID) {
+		lead, err := decodeReportingLead(raw)
+		if err != nil || lead.CreatedAt.Before(start) || !lead.CreatedAt.Before(end) || (lead.AdID != "" && lead.AdID != adID) {
 			return ErrUnavailable
 		}
-		created, err := graphTime(row.Created)
-		if err != nil || created.Before(start) || !created.Before(end) || (row.AdID != "" && row.AdID != adID) || (row.FormID != "" && !ValidDatasetID(row.FormID)) {
-			return ErrUnavailable
-		}
-		lead := AdLead{ID: row.ID, AdID: row.AdID, FormID: row.FormID, CreatedAt: created, Organic: row.Organic}
-		fields := map[string]string{}
-		for _, f := range row.Fields {
-			switch f.Name {
-			case "email", "phone_number", "full_name", "first_name", "last_name":
-			default:
-				continue
-			}
-			if len(f.Values) != 1 {
-				return ErrUnavailable
-			}
-			if old, ok := fields[f.Name]; ok && old != f.Values[0] {
-				return ErrUnavailable
-			}
-			fields[f.Name] = f.Values[0]
-		}
-		name := fields["full_name"]
-		if name == "" {
-			name = strings.TrimSpace(fields["first_name"] + " " + fields["last_name"])
-		}
-		lead.Contact = LeadContact{Email: fields["email"], Phone: fields["phone_number"], Name: name}
 		if old, ok := seen[lead.ID]; ok {
 			if !reflect.DeepEqual(old, lead) {
 				return ErrUnavailable
@@ -320,4 +309,47 @@ func graphTime(value string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, ErrUnavailable
+}
+
+func decodeReportingLead(raw json.RawMessage) (AdLead, error) {
+	var row struct {
+		ID      string `json:"id"`
+		AdID    string `json:"ad_id"`
+		FormID  string `json:"form_id"`
+		Created string `json:"created_time"`
+		Organic *bool  `json:"is_organic"`
+		Fields  []struct {
+			Name   string   `json:"name"`
+			Values []string `json:"values"`
+		} `json:"field_data"`
+	}
+	if json.Unmarshal(raw, &row) != nil || !ValidDatasetID(row.ID) {
+		return AdLead{}, ErrUnavailable
+	}
+	created, err := graphTime(row.Created)
+	if err != nil || (row.AdID != "" && !ValidDatasetID(row.AdID)) || (row.FormID != "" && !ValidDatasetID(row.FormID)) {
+		return AdLead{}, ErrUnavailable
+	}
+	lead := AdLead{ID: row.ID, AdID: row.AdID, FormID: row.FormID, CreatedAt: created, Organic: row.Organic}
+	fields := map[string]string{}
+	for _, f := range row.Fields {
+		switch f.Name {
+		case "email", "phone_number", "full_name", "first_name", "last_name":
+		default:
+			continue
+		}
+		if len(f.Values) != 1 {
+			return AdLead{}, ErrUnavailable
+		}
+		if old, ok := fields[f.Name]; ok && old != f.Values[0] {
+			return AdLead{}, ErrUnavailable
+		}
+		fields[f.Name] = f.Values[0]
+	}
+	name := fields["full_name"]
+	if name == "" {
+		name = strings.TrimSpace(fields["first_name"] + " " + fields["last_name"])
+	}
+	lead.Contact = LeadContact{Email: fields["email"], Phone: fields["phone_number"], Name: name}
+	return lead, nil
 }

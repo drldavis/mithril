@@ -72,3 +72,20 @@ func (p Payment) ReportingTimingBasis() string {
 	}
 	return "unknown"
 }
+
+// ReportingCountry supplies the merchant's country for conservative national
+// phone parsing. Missing country leaves national numbers unverified.
+func (c *Client) ReportingCountry(ctx context.Context, token string) (string, error) {
+	var result struct {
+		Merchant *struct {
+			Country string `json:"country"`
+		} `json:"merchant"`
+	}
+	if err := c.request(ctx, http.MethodGet, "/v2/merchants/me", token, nil, &result, true); err != nil {
+		return "", err
+	}
+	if result.Merchant == nil {
+		return "", ErrInvalidResponse
+	}
+	return result.Merchant.Country, nil
+}

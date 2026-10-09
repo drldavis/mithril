@@ -105,7 +105,10 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch r.URL.Path {
 	case "/v25.0/oauth/access_token":
-		if r.Method == http.MethodPost {
+		if r.URL.Query().Get("grant_type") == "fb_exchange_token" {
+			if r.Method != http.MethodGet {
+				b.t.Error("extension must use documented GET")
+			}
 			_ = r.ParseForm()
 			if r.Form.Get("grant_type") != "fb_exchange_token" || r.Form.Get("fb_exchange_token") == "" {
 				b.t.Error("incorrect user-token extension")
@@ -134,8 +137,17 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 			inspection["scopes"] = []string{"ads_management", "business_management"}
 		}
 		writeMetaJSON(w, map[string]any{"data": inspection})
-	case "/v25.0/789/accounts":
+	case "/v25.0/789/accounts", "/v25.0/654/accounts":
+		writeMetaJSON(w, map[string]any{"data": []any{map[string]string{"id": "321", "access_token": "synthetic-page-token"}}})
+	case "/v25.0/999/owned_pages":
+		writeMetaJSON(w, map[string]any{"data": []any{map[string]string{"id": "321"}}})
+	case "/v25.0/999/client_pages", "/v25.0/654/assigned_pages", "/v25.0/321/leadgen_forms":
 		writeMetaJSON(w, map[string]any{"data": []any{}})
+	case "/v25.0/321/assigned_users":
+		if r.Method != http.MethodPost {
+			b.t.Error("unexpected Page assignment read")
+		}
+		writeMetaJSON(w, map[string]bool{"success": true})
 	case "/v25.0/me":
 		id := "789"
 		if strings.Contains(r.Header.Get("Authorization"), "client-system") {
@@ -151,7 +163,7 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 			writeMetaJSON(w, map[string]any{"error": map[string]any{"code": 1, "error_subcode": 1690164}})
 			return
 		}
-		if r.Form.Get("app_id") != "1234" || r.Form.Get("scope") != "business_management,ads_management,ads_read" ||
+		if r.Form.Get("app_id") != "1234" || (r.Form.Get("scope") != "business_management,ads_management,ads_read" && r.Form.Get("scope") != "business_management,ads_management,ads_read,leads_retrieval,pages_show_list,pages_read_engagement,pages_manage_ads") ||
 			r.Header.Get("Authorization") != "Bearer synthetic-partner-token" {
 			b.t.Error("incorrect client system-user mint")
 		}
@@ -172,12 +184,12 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			rows := []any{}
 			if assigned {
-				rows = append(rows, map[string]any{"id": "654", "tasks": []string{"ANALYZE"}})
+				rows = append(rows, map[string]any{"id": "654", "tasks": []string{"ADVERTISE", "ANALYZE"}})
 			}
 			writeMetaJSON(w, map[string]any{"data": rows})
 			return
 		}
-		if r.Form.Get("business") != "" || r.Form.Get("user") != "654" || r.Form.Get("tasks") != "ANALYZE" {
+		if r.Form.Get("business") != "" || r.Form.Get("user") != "654" || r.Form.Get("tasks") != `["ADVERTISE","ANALYZE"]` {
 			b.t.Error("incorrect asset assignment")
 		}
 		b.mu.Lock()
@@ -246,7 +258,7 @@ func (b *metaBoundary) respond(w http.ResponseWriter, r *http.Request) {
 
 func validMetaInspection() map[string]any {
 	return map[string]any{"app_id": "1234", "is_valid": true, "user_id": "789", "type": "SYSTEM_USER", "expires_at": 0,
-		"scopes": []string{"ads_read", "ads_management", "business_management", "pages_read_engagement", "pages_show_list"}}
+		"scopes": []string{"ads_read", "ads_management", "business_management", "pages_read_engagement", "pages_show_list", "leads_retrieval", "pages_manage_ads"}}
 }
 func userMetaInspection() map[string]any {
 	inspection := validMetaInspection()

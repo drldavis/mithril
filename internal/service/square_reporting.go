@@ -6,21 +6,25 @@ import (
 	"sort"
 	"time"
 
+	"github.com/drldavis/mithril/internal/pagination"
 	"github.com/drldavis/mithril/internal/square"
 	"github.com/drldavis/mithril/internal/store"
 	"github.com/google/uuid"
 )
 
 type SquareReportingQuery struct {
-	UpdatedSince   *time.Time
-	Upper          time.Time
-	KnownLocations []string
-	CustomerIDs    []string
+	ExpectedGeneration uuid.UUID
+	UpdatedSince       *time.Time
+	Upper              time.Time
+	KnownLocations     []string
+	CustomerIDs        []string
 }
 
 type SquareReportingBatch struct {
 	ConnectionID uuid.UUID
+	Generation   uuid.UUID
 	MerchantID   string
+	Country      string
 	Locations    []string
 	Payments     []square.Payment
 	Contacts     map[string]square.Contact
@@ -43,11 +47,27 @@ func (s *SquareService) CollectReporting(ctx context.Context, tenant uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		if query.ExpectedGeneration != uuid.Nil {
+			metadata, err := session.Credentials().FindConnected(ctx, tenant, "square")
+			if err != nil {
+				return err
+			}
+			if metadata.Generation != query.ExpectedGeneration {
+				return store.ErrReportingScopeChanged
+			}
+		}
 		access, err := s.access(ctx, session, tenant)
 		if err != nil {
 			return err
 		}
 		result = SquareReportingBatch{ConnectionID: connection.ID, MerchantID: access.merchant, AsOf: query.Upper, Contacts: map[string]square.Contact{}, Payments: []square.Payment{}}
+		if err := access.call(ctx, func(token string) error {
+			var err error
+			result.Country, err = s.client.ReportingCountry(ctx, token)
+			return err
+		}); err != nil {
+			return err
+		}
 		var locations []string
 		if err := access.call(ctx, func(token string) error {
 			var err error
@@ -93,6 +113,9 @@ func (s *SquareService) CollectReporting(ctx context.Context, tenant uuid.UUID, 
 					return ErrSquareUnavailable
 				}
 				pages++
+				if err := pagination.Take(ctx); err != nil {
+					return err
+				}
 				var page square.PaymentPage
 				if err := access.call(ctx, func(token string) error {
 					var e error
@@ -147,10 +170,15 @@ func (s *SquareService) CollectReporting(ctx context.Context, tenant uuid.UUID, 
 				contact, err = s.client.Customer(ctx, token, id)
 				return err
 			}); err != nil {
-				return err
+				return ErrReportingSourceIncomplete
 			}
 			result.Contacts[id] = contact
 		}
+		metadata, err := session.Credentials().FindConnected(ctx, tenant, "square")
+		if err != nil {
+			return err
+		}
+		result.Generation = metadata.Generation
 		return nil
 	})
 	if err != nil {

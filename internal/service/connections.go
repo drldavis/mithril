@@ -29,6 +29,7 @@ type MetaConnectionStatus struct {
 	Dataset         *meta.Dataset   `json:"dataset"`
 	LastReportedAt  *time.Time      `json:"last_reported_at"`
 	ReportingStatus string          `json:"reporting_status"`
+	ReportingReason *string         `json:"reporting_reason"`
 }
 
 type TrackingStatus struct {
@@ -95,6 +96,18 @@ func (s *ConnectionsService) Get(ctx context.Context, tenant uuid.UUID) (Connect
 			result.Meta.AdAccount = &meta.AdAccount{ID: selected.AdAccountID, Name: selected.AdAccountName, Currency: selected.Currency, Timezone: selected.Timezone}
 			result.Meta.Dataset = &meta.Dataset{ID: selected.DatasetID, Name: selected.DatasetName}
 		}
+	}
+	reporting, err := s.metaStore.ReportingState(ctx, tenant)
+	if err != nil {
+		return Connections{}, ErrServiceUnavailable
+	}
+	reportingStatus, reportingReason := reportingFreshness(reporting, s.now())
+	result.Meta.ReportingStatus = reportingStatus
+	if reportingReason != "" {
+		result.Meta.ReportingReason = &reportingReason
+	}
+	if reporting.HasComplete() {
+		result.Meta.LastReportedAt = reporting.LastCompleteAt
 	}
 	return result, nil
 }

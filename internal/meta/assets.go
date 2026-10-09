@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/drldavis/mithril/internal/pagination"
 )
 
 type AdAccount struct {
@@ -191,6 +193,9 @@ func (c *Client) pages(ctx context.Context, path, fields, token string, visit fu
 	}
 	seen := map[string]bool{}
 	for pageNumber := 0; ; pageNumber++ {
+		if err := pagination.Take(ctx); err != nil {
+			return err
+		}
 		if pageNumber >= 10000 {
 			return ErrUnavailable
 		}

@@ -227,7 +227,7 @@ Still needs to be answered.
 
 Reporting reads paid Facebook/Instagram Instant Form submissions and Square payment/customer evidence. It reads Meta Insights spend only; it does not send conversion events or enable live tracking.
 
-The existing Meta Login for Business configuration must grant `leads_retrieval`, `ads_management`, `ads_read`, `pages_show_list`, `pages_read_engagement`, and `pages_manage_ads` as applicable to the selected account and Page. Confirm the user has Page/ad-account access and any required Leads Access Manager assignment. The callback obtains Page tokens using the extended user grant and stores them inside the existing encrypted credential. Account selection preserves those Page grants when it provisions the system-user token. A missing/failed Page grant does not invalidate dataset setup; reporting must remain unavailable until access is granted through reconnection. Never print tokens or raw lead/customer responses during validation.
+The user login needs setup and asset-discovery permissions: `ads_management`, `ads_read`, `business_management`, `pages_show_list`, and `pages_read_engagement`. It authorizes automatic OBO provisioning and asset assignment; background lead access comes from the client system token. The partner admin system token must additionally hold `leads_retrieval` and `pages_manage_ads` so it can mint those permissions for the client system user. Workers derive Page tokens from that system user on each refresh. A failed Page setup preserves the dataset and original encrypted setup grant for retry, without claiming a completed connection. Never print tokens or raw lead/customer responses during validation.
 
 Official references: [Meta lead retrieval](https://developers.facebook.com/documentation/ads-commerce/marketing-api/guides/lead-ads/retrieving), [Page token lifetime](https://developers.facebook.com/documentation/facebook-login/guides/access-tokens/get-long-lived), [daily ad Insights](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-account/insights), and [Square payment history](https://developer.squareup.com/reference/square/payments-api/list-payments).
 
@@ -239,3 +239,54 @@ Before claiming live reconciliation, use an authorized populated account to comp
 - Account timezone/currency, all Square locations, and direct contact rechecks after a customer's email/phone is removed.
 
 The currently accessible Meta test account has no lead-generating ads. Empty-account responses are not evidence that populated matching, historical ad classification, or Ads Manager totals reconcile. These live checks remain pending. No live events, account configuration changes, or pilot activation are part of this verification.
+
+## Paid-lead reporting implementation status
+
+The reporting branch adds migration `000007`, background matching, saved cohort results, and a read-only `LeadReportService.Get` boundary. Tests use isolated provider servers and PostgreSQL. No live account reporting, event delivery, or pilot activation has been performed.
+
+User-approved fallback (2026-10-07): historical reporting classifies ads using current form settings and exposes a note about past changes in `LeadReport.Notes`. Unknown current creatives and missing inventory still fail safely. The assumption enables populated spend processing; it is not a claim of reconstructed historical settings or completed live validation.
+
+Square merchant country is available on the official [Merchant object](https://developer.squareup.com/reference/square/objects/Merchant) and supplies context for supported national phone formats. Unknown/unsupported country formats remain unverified.
+
+Additional official references checked: [Ad](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/adgroup), [Ad Set](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-campaign), and [Ad Activity](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-activity). Ad Activity exposes creative-change events and JSON `extra_data`; the reviewed documentation does not establish a complete historical form-association reconstruction contract. No guarantee of immutable form-versus-website destination was verified. The report therefore uses the approved current-settings assumption; this is not a claim that historical reconstruction is impossible.
+
+## Manual testing with owned test accounts
+
+Set `REPORTING_TEST_MODE=true` in `.env.local` and restart the API. The setting requires `APP_ENV=development`, `SQUARE_ENVIRONMENT=sandbox`, and configured Meta. Normal reporting is replaced by an isolated test loop at startup and every minute. Set the flag to false and restart to restore normal reporting.
+
+Create an Instant Form on an authorized test Page with email/phone fields. Use Meta's Lead Ads Testing Tool to submit a test lead. Then create a completed Square sandbox payment linked to a customer with the same email/phone. Use a customer without earlier payments to test a new conversion. Today's submissions are included immediately, unlike normal completed-day reporting. Read the API terminal's `TEST reporting result` record for counts, conversion rate, gross receipts and unverified reasons. Every authorized Page's available form test-lead edge is included; no paid campaign or ad association is required. General organic submissions are not included.
+
+Results exist only in that log output; the dashboard and normal saved report/freshness are not changed. Ad spend is unavailable because test submissions do not establish real advertising spend. The mode exercises actual test-lead retrieval and sandbox matching, but does not validate live paid-ad classifications or Ads Manager totals. No lead/customer contacts, credentials or raw provider errors are logged. Test mode does not create test leads/payments or send events.
+
+The official [Meta Business SDK form implementation](https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/leadgenform.py) exposes `GET /FORM/test_leads`, distinct from ordinary `/leads`, and the form's Page field. Populated provider acceptance remains to be checked with our connected test accounts.
+
+
+### Meta background reporting authorization
+
+Use only `META_LOGIN_CONFIG_ID` for user login. Mithril establishes the OBO relationship using this authorization, mints the client system token with the partner admin system token, and assigns Pages using the user grant. No second login configuration is used.
+
+`META_PARTNER_SYSTEM_USER_TOKEN` must include `ads_read`, `ads_management`, `business_management`, `leads_retrieval`, `pages_show_list`, `pages_read_engagement`, and `pages_manage_ads`. The user login configuration needs only the setup/discovery permissions listed above; it does not need `leads_retrieval`, `pages_manage_ads`, or `pages_manage_metadata` for this flow. Customized Leads Access Manager restrictions must permit the integration. System-user tokens cannot mint permissions their partner token does not hold.
+
+After updating permissions, restart the API and use **Connections → Reconnect Meta**. Complete the ordinary user login. Existing account/dataset setup is reused; provisioning automatically grants reporting access. The worker uses only system-derived Page credentials for the provisioned business scope. Partial/missing permission keeps setup incomplete, preserves the bootstrap grant for retry, and preserves previous reports. In test mode, read `TEST reporting result` in the API log; no normal reporting freshness is published. Live automatic Page assignment and empty-form worker access passed on the owned test account; populated Meta test-lead/Square matching remains pending.
+
+Single-login Meta onboarding uses the person’s login only for setup. It creates or
+reuses the dataset, obtains the client system token through OBO, and assigns the
+selected business’s authorized Pages and ad account to that system user. It reads
+existing Page tasks from the system user's `assigned_pages` edge, preserving tasks
+without requiring `pages_manage_metadata`. System-derived Page grants must list
+forms and read existing forms' lead IDs before setup completes. Ad account tasks
+include ADVERTISE and ANALYZE. A failure leaves setup incomplete and retryable with
+the original encrypted login grant; only successful promotion removes personal
+tokens. Workers never fall back to personal tokens. Revocation or customized Leads
+Access Manager restrictions can still make subsequent reads unavailable.
+
+Live test observation (2026-10-09): automatic system-user Page assignment and
+empty-form access passed. The owned test Page now has a synthetic Instant Form;
+Meta's testing-tool preview accepted a synthetic submission, but both system and
+system-derived Page tokens still return empty lead lists. Populated matching is
+not verified. The app remains unpublished with a missing app privacy-policy URL;
+Meta's [testing documentation](https://developers.facebook.com/documentation/ads-commerce/marketing-api/guides/lead-ads/testing-troubleshooting)
+states the testing tool cannot be used in developer mode. Resolve supported test
+access before treating empty responses as evidence of successful reconciliation.
+The form-only example.com link is explicitly a synthetic-test placeholder, not the
+application privacy policy. No app publication, paid ads, or live events occurred.

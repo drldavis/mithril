@@ -144,10 +144,11 @@ export function ConnectionsPage({
               </dd>
             </dl>
             {(meta.status === "disconnected" ||
-              meta.status === "needs_reauthorization") && (
+              meta.status === "needs_reauthorization" ||
+              meta.status === "connected") && (
               <AuthorizeButton
                 provider="meta"
-                reconnect={meta.status === "needs_reauthorization"}
+                reconnect={meta.status !== "disconnected"}
                 api={api}
                 access={access}
                 authorizeNavigation={authorizeNavigation}

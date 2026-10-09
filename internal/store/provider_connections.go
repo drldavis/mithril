@@ -122,6 +122,6 @@ func timestampPointer(value pgtype.Timestamptz) *time.Time {
 	if !value.Valid {
 		return nil
 	}
-	copy := value.Time
+	copy := value.Time.UTC()
 	return &copy
 }

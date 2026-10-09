@@ -13,7 +13,7 @@ import (
 )
 
 const listSquarePayments = `-- name: ListSquarePayments :many
-SELECT p.connection_id, p.square_payment_id, p.square_location_id, p.provider_updated_at, p.amount_minor, p.currency, p.completed_at, p.eligibility, p.eligibility_reason FROM square_payments p JOIN provider_connections c ON c.id = p.connection_id
+SELECT p.connection_id, p.square_payment_id, p.square_location_id, p.provider_updated_at, p.amount_minor, p.currency, p.completed_at, p.eligibility, p.eligibility_reason, p.reporting_merchant_id, p.reporting_customer_id, p.reporting_gross_amount_minor, p.reporting_currency, p.reporting_created_at, p.reporting_captured_at, p.reporting_provider_updated_at, p.reporting_payment_status, p.reporting_timing_basis, p.reporting_contact_ciphertext, p.reporting_contact_nonce, p.reporting_contact_key_version, p.reporting_contact_checked_at FROM square_payments p JOIN provider_connections c ON c.id = p.connection_id
 WHERE c.tenant_id = $1 AND c.provider = 'square'
     AND ($2::text = '' OR p.eligibility = $2)
     AND (NOT $3::boolean OR (p.completed_at, p.square_payment_id) > ($4::timestamptz, $5::text))
@@ -55,6 +55,19 @@ func (q *Queries) ListSquarePayments(ctx context.Context, arg ListSquarePayments
 			&i.CompletedAt,
 			&i.Eligibility,
 			&i.EligibilityReason,
+			&i.ReportingMerchantID,
+			&i.ReportingCustomerID,
+			&i.ReportingGrossAmountMinor,
+			&i.ReportingCurrency,
+			&i.ReportingCreatedAt,
+			&i.ReportingCapturedAt,
+			&i.ReportingProviderUpdatedAt,
+			&i.ReportingPaymentStatus,
+			&i.ReportingTimingBasis,
+			&i.ReportingContactCiphertext,
+			&i.ReportingContactNonce,
+			&i.ReportingContactKeyVersion,
+			&i.ReportingContactCheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -93,7 +106,7 @@ func (q *Queries) ListSquareRechecks(ctx context.Context, tenantID uuid.UUID) ([
 }
 
 const readSquarePayment = `-- name: ReadSquarePayment :one
-SELECT p.connection_id, p.square_payment_id, p.square_location_id, p.provider_updated_at, p.amount_minor, p.currency, p.completed_at, p.eligibility, p.eligibility_reason FROM square_payments p JOIN provider_connections c ON c.id = p.connection_id
+SELECT p.connection_id, p.square_payment_id, p.square_location_id, p.provider_updated_at, p.amount_minor, p.currency, p.completed_at, p.eligibility, p.eligibility_reason, p.reporting_merchant_id, p.reporting_customer_id, p.reporting_gross_amount_minor, p.reporting_currency, p.reporting_created_at, p.reporting_captured_at, p.reporting_provider_updated_at, p.reporting_payment_status, p.reporting_timing_basis, p.reporting_contact_ciphertext, p.reporting_contact_nonce, p.reporting_contact_key_version, p.reporting_contact_checked_at FROM square_payments p JOIN provider_connections c ON c.id = p.connection_id
 WHERE c.tenant_id = $1 AND c.provider = 'square' AND p.square_payment_id = $2
 `
 
@@ -115,6 +128,19 @@ func (q *Queries) ReadSquarePayment(ctx context.Context, arg ReadSquarePaymentPa
 		&i.CompletedAt,
 		&i.Eligibility,
 		&i.EligibilityReason,
+		&i.ReportingMerchantID,
+		&i.ReportingCustomerID,
+		&i.ReportingGrossAmountMinor,
+		&i.ReportingCurrency,
+		&i.ReportingCreatedAt,
+		&i.ReportingCapturedAt,
+		&i.ReportingProviderUpdatedAt,
+		&i.ReportingPaymentStatus,
+		&i.ReportingTimingBasis,
+		&i.ReportingContactCiphertext,
+		&i.ReportingContactNonce,
+		&i.ReportingContactKeyVersion,
+		&i.ReportingContactCheckedAt,
 	)
 	return i, err
 }
@@ -130,7 +156,7 @@ ON CONFLICT (connection_id, square_payment_id) DO UPDATE SET
     amount_minor = EXCLUDED.amount_minor, currency = EXCLUDED.currency,
     eligibility = EXCLUDED.eligibility, eligibility_reason = EXCLUDED.eligibility_reason
 WHERE EXCLUDED.provider_updated_at >= square_payments.provider_updated_at
-RETURNING connection_id, square_payment_id, square_location_id, provider_updated_at, amount_minor, currency, completed_at, eligibility, eligibility_reason
+RETURNING connection_id, square_payment_id, square_location_id, provider_updated_at, amount_minor, currency, completed_at, eligibility, eligibility_reason, reporting_merchant_id, reporting_customer_id, reporting_gross_amount_minor, reporting_currency, reporting_created_at, reporting_captured_at, reporting_provider_updated_at, reporting_payment_status, reporting_timing_basis, reporting_contact_ciphertext, reporting_contact_nonce, reporting_contact_key_version, reporting_contact_checked_at
 `
 
 type SaveSquarePaymentParams struct {
@@ -168,6 +194,19 @@ func (q *Queries) SaveSquarePayment(ctx context.Context, arg SaveSquarePaymentPa
 		&i.CompletedAt,
 		&i.Eligibility,
 		&i.EligibilityReason,
+		&i.ReportingMerchantID,
+		&i.ReportingCustomerID,
+		&i.ReportingGrossAmountMinor,
+		&i.ReportingCurrency,
+		&i.ReportingCreatedAt,
+		&i.ReportingCapturedAt,
+		&i.ReportingProviderUpdatedAt,
+		&i.ReportingPaymentStatus,
+		&i.ReportingTimingBasis,
+		&i.ReportingContactCiphertext,
+		&i.ReportingContactNonce,
+		&i.ReportingContactKeyVersion,
+		&i.ReportingContactCheckedAt,
 	)
 	return i, err
 }

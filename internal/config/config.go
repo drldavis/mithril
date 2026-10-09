@@ -32,6 +32,7 @@ type Square struct {
 func (s Square) Enabled() bool { return s.ApplicationID != "" }
 
 type Serve struct {
+	ReportingTestMode bool
 	Square            Square
 	Meta              Meta
 	ClerkSecretKey    string
@@ -94,8 +95,18 @@ func LoadServe(getenv Getenv) (Serve, error) {
 	if err != nil {
 		return Serve{}, err
 	}
+	reportingTestMode := false
+	if value := strings.TrimSpace(getenv("REPORTING_TEST_MODE")); value != "" {
+		reportingTestMode, err = strconv.ParseBool(value)
+		if err != nil {
+			return Serve{}, errors.New("REPORTING_TEST_MODE must be true or false")
+		}
+	}
+	if reportingTestMode && (environment(getenv) != "development" || square.Environment != "sandbox" || !meta.Configured()) {
+		return Serve{}, errors.New("REPORTING_TEST_MODE requires development, Square sandbox and Meta configuration")
+	}
 	return Serve{
-		Meta:              meta,
+		ReportingTestMode: reportingTestMode, Meta: meta,
 		Square:            square,
 		ClerkSecretKey:    clerkSecretKey,
 		CredentialKeyring: credentialKeyring,

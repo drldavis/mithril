@@ -84,7 +84,7 @@ func TestMetaMigrationRollbackPreservesCredentials(t *testing.T) {
 			t.Errorf("migration close: %v %v", sourceErr, dbErr)
 		}
 	}()
-	if err := runner.Steps(-3); err != nil {
+	if err := runner.Migrate(3); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.Up(databaseURL, directory); err != nil {

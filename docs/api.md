@@ -60,7 +60,8 @@ Response `200`:
       "name": "Flywheel Purchases"
     },
     "last_reported_at": "2026-10-02T18:30:00Z",
-    "reporting_status": "current"
+    "reporting_status": "current",
+    "reporting_reason": null
   },
   "tracking": {
     "status": "active",
@@ -123,7 +124,7 @@ The frontend then reloads `GET /api/v1/connections`. OAuth codes, state, tokens,
 
 ### `POST /api/v1/connections/meta/authorize`
 
-Starts Meta authorization. The default `setup` purpose requests a user token to create or recover the Flywheel dataset and provision the customer system user. Reconnection uses the same purpose.
+Starts Meta user authorization for initial setup or reconnection. The backend creates or recovers the Flywheel dataset and automatically provisions the client system user for background work. There is no separate system-user login.
 
 Request body:
 
@@ -159,7 +160,7 @@ Query parameters:
 /connections?provider=meta&result=authorized
 ```
 
-The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected. Flywheel then finds or creates and associates a "Flywheel Purchases" dataset and provisions a customer system-user token through Meta's Business On Behalf Of API. If dataset setup succeeds but token provisioning fails, `delivery_authorization_required` means the frontend retries the saved selection without another Meta login. Reconnection remains available if the saved ad account is no longer accessible; a new grant clears that selection so another account can be chosen. When exactly one ad account is available, the frontend submits that account automatically and shows setup progress. It asks Kevin to choose only when multiple accounts are available. An already connected account does not trigger setup again. Kevin does not select or create a dataset. A callback failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
+The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected. Flywheel then finds or creates and associates a "Flywheel Purchases" dataset and provisions a customer system-user token through Meta's Business On Behalf Of API. If dataset setup succeeds but system-token provisioning or Page/lead access verification fails, `delivery_authorization_required` means the frontend retries the saved selection without another Meta login. Reconnection remains available if the saved ad account is no longer accessible; a new user grant clears that selection so another account can be chosen. When exactly one ad account is available, the frontend submits that account automatically and shows setup progress. It asks Kevin to choose only when multiple accounts are available. An already connected account does not trigger setup again. Kevin does not select or create a dataset. A callback failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
 
 ### `GET /api/v1/connections/meta/assets`
 
@@ -186,7 +187,7 @@ An empty array means authorization succeeded but no selectable ad account is ava
 
 ### `PUT /api/v1/connections/meta/selection`
 
-Selects the ad account used for reporting. The backend looks for a single dataset named "Flywheel Purchases" in the authorized Meta business, creates it only if none exists, associates it with this ad account for conversion delivery, and stores its ID. It does not select datasets with other names or ask Kevin to choose one. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry finds the dataset by name. Multiple name matches stop setup rather than choosing one. After dataset setup, Flywheel establishes or reuses the On Behalf Of relationship, mints a customer system-user token, assigns the selected ad account, verifies dataset access, and stores that token encrypted. A provisioning failure preserves the dataset and can be retried with the same request.
+Selects the ad account used for reporting. The backend looks for a single dataset named "Flywheel Purchases" in the authorized Meta business, creates it only if none exists, associates it with this ad account for conversion delivery, and stores its ID. It does not select datasets with other names or ask Kevin to choose one. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry finds the dataset by name. Multiple name matches stop setup rather than choosing one. After dataset setup, Flywheel establishes or reuses the On Behalf Of relationship, mints a customer system-user token, assigns the selected ad account and authorized business Pages, verifies dataset and system-derived Page/lead access, and stores only the system token encrypted. Page setup failure returns `503 provider_unavailable`, retains the original encrypted user grant for retry, and leaves the connection in `delivery_authorization_required` instead of marking it connected. A provisioning failure preserves the dataset and can be retried with the same request.
 
 Request body:
 
@@ -216,128 +217,27 @@ Response `200`:
 
 Returns `400 invalid_request` when the ad account ID is malformed, `409 asset_unavailable` when the authenticated Meta connection cannot access the ad account, and `503 provider_unavailable` when Meta is temporarily unavailable during dataset setup. Current Meta permissions and dataset creation and association APIs must be verified during integration design.
 
-## Dashboard
+## Reporting backend boundary
 
-### `GET /api/v1/dashboard?start_date=2026-09-01&end_date=2026-09-30`
+This build adds no dashboard or payment-issues HTTP endpoint. The previous draft contracts for Meta-attributed Purchase value, ROAS, and delivery diagnostics are superseded by the two-answer MVP scope.
 
-Both dates are inclusive. Meta metrics use the reporting convention named in the response; Square metrics use payment completion time. The response may contain stale or unavailable Meta reporting alongside current Square coverage.
+Future dashboard handlers consume `LeadReportService.Get(ctx, tenantID, LeadReportQuery{StartDate, EndDate})`. It reads saved daily results and spend without provider calls or matching. Dates are inclusive `YYYY-MM-DD`, optional together; invalid dates, one missing date, or reversed ranges return `ErrReportingDateRange`.
 
-Query parameters:
+The result includes `Notes` with “Historical reporting uses each ad’s current form settings. Past changes to those settings may affect the results.” whenever a saved report exists. This note also accompanies stale reports. The result contains requested/actual dates, account timezone, verified coverage start, payment `as_of`, last complete time, verified/converted lead counts, nullable conversion rate, unverified submission counts/reasons, spend, and matched gross revenue. Money uses integer minor units and explicit currency. Availability is `current`, `stale`, or `unavailable` for each metric group. Null means unavailable; successful empty coverage returns zero counts/money and null conversion rate. A mixed-currency receipt suppresses revenue rather than combining currencies.
 
-| Name | Required | Format | Meaning |
-| --- | --- | --- | --- |
-| `start_date` | Yes | `YYYY-MM-DD` | First included reporting date. |
-| `end_date` | Yes | `YYYY-MM-DD` | Last included reporting date; must be on or after `start_date`. |
+The default selects the last three completed account-local months and labels any shorter verified period. Explicit uncovered ranges remain unavailable. Receipts follow the selected lead cohorts through `as_of`, even when completed after the selected calendar range.
 
-Response `200`:
-
-```json
-{
-  "date_range": {
-    "start_date": "2026-09-01",
-    "end_date": "2026-09-30",
-    "timezone": "America/Denver"
-  },
-  "meta": {
-    "status": "current",
-    "spend": {
-      "amount_minor": 240000,
-      "currency": "USD"
-    },
-    "attributed_revenue": {
-      "amount_minor": 780000,
-      "currency": "USD"
-    },
-    "roas": 3.25,
-    "last_refreshed_at": "2026-10-02T18:30:00Z",
-    "attribution_setting": "7-day click, 1-day view",
-    "reporting_date_basis": "impression"
-  },
-  "square": {
-    "status": "current",
-    "completed_payment_value": {
-      "amount_minor": 925000,
-      "currency": "USD"
-    },
-    "sent_payment_value": {
-      "amount_minor": 795000,
-      "currency": "USD"
-    },
-    "coverage_percent": 85.95,
-    "sent_payment_count": 64,
-    "unmatched_payment_count": 10,
-    "unmatched_payment_value": {
-      "amount_minor": 130000,
-      "currency": "USD"
-    },
-    "delivery_attention_count": 0,
-    "last_synced_at": "2026-10-02T19:00:00Z"
-  }
-}
-```
-
-Allowed `meta.status` and `square.status` values are `current`, `stale`, and `unavailable`.
-
-- A legitimate zero is a money object whose `amount_minor` is `0`.
-- When a section is unavailable, its money, ratio, count, and freshness fields are null.
-- When spend is zero, `roas` is null.
-- `coverage_percent` is null when completed payment value is zero.
-- Different currencies are never added together. The response preserves the currency of each source; pilot activation verifies that the connected accounts use the intended currency.
-- The endpoint returns `400 invalid_date_range` when dates are missing, invalid, or reversed.
-
-## Payments needing attention
-
-### `GET /api/v1/payment-issues?start_date=2026-09-01&end_date=2026-09-30&category=unmatched&limit=50`
-
-Lists only the safe payment details required by the read-only review screens. `category` is `unmatched` or `delivery_attention`. Dates are inclusive and use payment completion time. `limit` defaults to 50 and may be 1–100.
-
-Query parameters:
-
-| Name | Required | Format / allowed values | Meaning |
-| --- | --- | --- | --- |
-| `start_date` | Yes | `YYYY-MM-DD` | First included payment-completion date. |
-| `end_date` | Yes | `YYYY-MM-DD` | Last included payment-completion date; must be on or after `start_date`. |
-| `category` | Yes | `unmatched`, `delivery_attention` | Type of payment issue to return. |
-| `cursor` | No | Opaque string | `next_cursor` from the previous response. Omit for the first page. |
-| `limit` | No | Integer from 1–100 | Maximum issues returned; defaults to 50. |
-
-Response `200`:
-
-```json
-{
-  "issues": [
-    {
-      "id": "internal-payment-id",
-      "completed_at": "2026-09-14T21:05:00Z",
-      "amount": {
-        "amount_minor": 13000,
-        "currency": "USD"
-      },
-      "category": "unmatched",
-      "reason": "no_usable_customer_identifier"
-    }
-  ],
-  "next_cursor": null
-}
-```
-
-Allowed reasons:
-
-- Unmatched: `customer_not_linked`, `no_usable_customer_identifier`.
-- Delivery attention: `delivery_failed`, `delivery_outcome_unknown`.
-
-The response never contains customer names, email addresses, phone numbers, Meta payloads, provider credentials, or raw provider errors. An empty result is `200` with an empty `issues` array. An invalid cursor, category, limit, or date range returns `400 invalid_request`.
+Connection `meta.reporting_status` is `not_started` before reporting, `failed` when no complete report exists after failure, `stale` after a failed refresh with saved results or after 36 hours, and otherwise `current`. Credential loss retains same-scope saved results as stale. `last_reported_at` is the last successful complete publication for the current scope. `reporting_reason` is nullable: `lead_access_required`, `connection_unavailable`, `source_incomplete`, `refresh_failed`, or `refresh_overdue`. Account/merchant/timezone/currency changes cannot expose the old scope's results.
 
 ## Error codes added by the MVP
 
 | HTTP status | Code | Meaning |
 | --- | --- | --- |
-| `400` | `invalid_date_range` | Dates are missing, invalid, or reversed. |
 | `409` | `connection_not_ready` | The provider must be connected or reauthorized first. |
 | `409` | `asset_unavailable` | The selected Meta asset is not accessible to the connection. |
 | `503` | `provider_unavailable` | Square or Meta is temporarily unavailable for an operation that requires a live provider call. |
 
-Foundation error codes continue to apply. Dashboard reads normally return partial or stale data with `200` rather than failing because a provider refresh is temporarily unavailable.
+Foundation error codes continue to apply. The future dashboard HTTP response contract is not defined by this build.
 
 ## Deferred
 

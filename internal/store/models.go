@@ -9,6 +9,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type MetaLeadCohortDailyResult struct {
+	ConnectionID               uuid.UUID   `json:"connection_id"`
+	AdAccountID                string      `json:"ad_account_id"`
+	SquareConnectionID         uuid.UUID   `json:"square_connection_id"`
+	SquareMerchantID           string      `json:"square_merchant_id"`
+	CohortDate                 pgtype.Date `json:"cohort_date"`
+	VerifiedLeadCount          int64       `json:"verified_lead_count"`
+	ConvertedLeadCount         int64       `json:"converted_lead_count"`
+	UnverifiedSubmissionCounts []byte      `json:"unverified_submission_counts"`
+	MatchedRevenueMinor        pgtype.Int8 `json:"matched_revenue_minor"`
+	Currency                   string      `json:"currency"`
+	RevenueUnavailableReason   pgtype.Text `json:"revenue_unavailable_reason"`
+}
+
+type MetaLeadFormDailySpend struct {
+	ConnectionID uuid.UUID          `json:"connection_id"`
+	AdAccountID  string             `json:"ad_account_id"`
+	AdID         string             `json:"ad_id"`
+	FormID       string             `json:"form_id"`
+	ReportDate   pgtype.Date        `json:"report_date"`
+	AmountMinor  int64              `json:"amount_minor"`
+	Currency     string             `json:"currency"`
+	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+}
+
+type MetaLeadSubmission struct {
+	ConnectionID      uuid.UUID          `json:"connection_id"`
+	AdAccountID       string             `json:"ad_account_id"`
+	LeadID            string             `json:"lead_id"`
+	FormID            pgtype.Text        `json:"form_id"`
+	AdID              pgtype.Text        `json:"ad_id"`
+	SubmittedAt       pgtype.Timestamptz `json:"submitted_at"`
+	SourceStatus      string             `json:"source_status"`
+	ContactCiphertext []byte             `json:"contact_ciphertext"`
+	ContactNonce      []byte             `json:"contact_nonce"`
+	ContactKeyVersion pgtype.Text        `json:"contact_key_version"`
+	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
+}
+
 type MetaOauthAttempt struct {
 	TenantID           uuid.UUID          `json:"tenant_id"`
 	StateHash          []byte             `json:"state_hash"`
@@ -20,32 +59,37 @@ type MetaOauthAttempt struct {
 }
 
 type ProviderConnection struct {
-	ID                        uuid.UUID          `json:"id"`
-	TenantID                  uuid.UUID          `json:"tenant_id"`
-	Provider                  string             `json:"provider"`
-	ExternalAccountID         pgtype.Text        `json:"external_account_id"`
-	Status                    string             `json:"status"`
-	CredentialsCiphertext     []byte             `json:"credentials_ciphertext"`
-	CredentialsNonce          []byte             `json:"credentials_nonce"`
-	EncryptionKeyVersion      pgtype.Text        `json:"encryption_key_version"`
-	CredentialsExpiresAt      pgtype.Timestamptz `json:"credentials_expires_at"`
-	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
-	SquarePaymentCheckpointAt pgtype.Timestamptz `json:"square_payment_checkpoint_at"`
-	SquareLastSyncedAt        pgtype.Timestamptz `json:"square_last_synced_at"`
-	SquareTrackingStartedAt   pgtype.Timestamptz `json:"square_tracking_started_at"`
-	SquareSyncFailed          bool               `json:"square_sync_failed"`
-	SquareKnownLocationIds    []string           `json:"square_known_location_ids"`
-	SquareMerchantName        pgtype.Text        `json:"square_merchant_name"`
-	CredentialGeneration      uuid.UUID          `json:"credential_generation"`
-	MetaAdAccountID           pgtype.Text        `json:"meta_ad_account_id"`
-	MetaAdAccountName         pgtype.Text        `json:"meta_ad_account_name"`
-	MetaAdAccountCurrency     pgtype.Text        `json:"meta_ad_account_currency"`
-	MetaAdAccountTimezone     pgtype.Text        `json:"meta_ad_account_timezone"`
-	MetaDatasetID             pgtype.Text        `json:"meta_dataset_id"`
-	MetaDatasetName           pgtype.Text        `json:"meta_dataset_name"`
-	MetaSetupBaselineIds      []string           `json:"meta_setup_baseline_ids"`
-	MetaTokenType             pgtype.Text        `json:"meta_token_type"`
+	ID                          uuid.UUID          `json:"id"`
+	TenantID                    uuid.UUID          `json:"tenant_id"`
+	Provider                    string             `json:"provider"`
+	ExternalAccountID           pgtype.Text        `json:"external_account_id"`
+	Status                      string             `json:"status"`
+	CredentialsCiphertext       []byte             `json:"credentials_ciphertext"`
+	CredentialsNonce            []byte             `json:"credentials_nonce"`
+	EncryptionKeyVersion        pgtype.Text        `json:"encryption_key_version"`
+	CredentialsExpiresAt        pgtype.Timestamptz `json:"credentials_expires_at"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
+	SquarePaymentCheckpointAt   pgtype.Timestamptz `json:"square_payment_checkpoint_at"`
+	SquareLastSyncedAt          pgtype.Timestamptz `json:"square_last_synced_at"`
+	SquareTrackingStartedAt     pgtype.Timestamptz `json:"square_tracking_started_at"`
+	SquareSyncFailed            bool               `json:"square_sync_failed"`
+	SquareKnownLocationIds      []string           `json:"square_known_location_ids"`
+	SquareMerchantName          pgtype.Text        `json:"square_merchant_name"`
+	CredentialGeneration        uuid.UUID          `json:"credential_generation"`
+	MetaAdAccountID             pgtype.Text        `json:"meta_ad_account_id"`
+	MetaAdAccountName           pgtype.Text        `json:"meta_ad_account_name"`
+	MetaAdAccountCurrency       pgtype.Text        `json:"meta_ad_account_currency"`
+	MetaAdAccountTimezone       pgtype.Text        `json:"meta_ad_account_timezone"`
+	MetaDatasetID               pgtype.Text        `json:"meta_dataset_id"`
+	MetaDatasetName             pgtype.Text        `json:"meta_dataset_name"`
+	MetaSetupBaselineIds        []string           `json:"meta_setup_baseline_ids"`
+	MetaTokenType               pgtype.Text        `json:"meta_token_type"`
+	MetaReportingCheckpoint     []byte             `json:"meta_reporting_checkpoint"`
+	MetaReportingLastCompleteAt pgtype.Timestamptz `json:"meta_reporting_last_complete_at"`
+	MetaReportingLastAttemptAt  pgtype.Timestamptz `json:"meta_reporting_last_attempt_at"`
+	MetaReportingFailureReason  pgtype.Text        `json:"meta_reporting_failure_reason"`
+	MetaReportingFailureScope   []byte             `json:"meta_reporting_failure_scope"`
 }
 
 type SquareOauthAttempt struct {
@@ -55,15 +99,28 @@ type SquareOauthAttempt struct {
 }
 
 type SquarePayment struct {
-	ConnectionID      uuid.UUID          `json:"connection_id"`
-	SquarePaymentID   string             `json:"square_payment_id"`
-	SquareLocationID  string             `json:"square_location_id"`
-	ProviderUpdatedAt pgtype.Timestamptz `json:"provider_updated_at"`
-	AmountMinor       int64              `json:"amount_minor"`
-	Currency          string             `json:"currency"`
-	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
-	Eligibility       string             `json:"eligibility"`
-	EligibilityReason pgtype.Text        `json:"eligibility_reason"`
+	ConnectionID               uuid.UUID          `json:"connection_id"`
+	SquarePaymentID            string             `json:"square_payment_id"`
+	SquareLocationID           string             `json:"square_location_id"`
+	ProviderUpdatedAt          pgtype.Timestamptz `json:"provider_updated_at"`
+	AmountMinor                int64              `json:"amount_minor"`
+	Currency                   string             `json:"currency"`
+	CompletedAt                pgtype.Timestamptz `json:"completed_at"`
+	Eligibility                string             `json:"eligibility"`
+	EligibilityReason          pgtype.Text        `json:"eligibility_reason"`
+	ReportingMerchantID        pgtype.Text        `json:"reporting_merchant_id"`
+	ReportingCustomerID        pgtype.Text        `json:"reporting_customer_id"`
+	ReportingGrossAmountMinor  pgtype.Int8        `json:"reporting_gross_amount_minor"`
+	ReportingCurrency          pgtype.Text        `json:"reporting_currency"`
+	ReportingCreatedAt         pgtype.Timestamptz `json:"reporting_created_at"`
+	ReportingCapturedAt        pgtype.Timestamptz `json:"reporting_captured_at"`
+	ReportingProviderUpdatedAt pgtype.Timestamptz `json:"reporting_provider_updated_at"`
+	ReportingPaymentStatus     pgtype.Text        `json:"reporting_payment_status"`
+	ReportingTimingBasis       pgtype.Text        `json:"reporting_timing_basis"`
+	ReportingContactCiphertext []byte             `json:"reporting_contact_ciphertext"`
+	ReportingContactNonce      []byte             `json:"reporting_contact_nonce"`
+	ReportingContactKeyVersion pgtype.Text        `json:"reporting_contact_key_version"`
+	ReportingContactCheckedAt  pgtype.Timestamptz `json:"reporting_contact_checked_at"`
 }
 
 type Tenant struct {
