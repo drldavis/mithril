@@ -17,15 +17,16 @@ import (
 )
 
 type reportingFixture struct {
-	square     *squareFixture
-	boundary   *metaBoundary
-	refresh    *service.ReportingRefreshService
-	report     *service.LeadReportService
-	leadTime   time.Time
-	leads      []map[string]any
-	fail       bool
-	spend      []map[string]any
-	connection *service.MetaConnectionService
+	square       *squareFixture
+	boundary     *metaBoundary
+	refresh      *service.ReportingRefreshService
+	report       *service.LeadReportService
+	leadTime     time.Time
+	leads        []map[string]any
+	fail         bool
+	failureDelay time.Duration
+	spend        []map[string]any
+	connection   *service.MetaConnectionService
 }
 
 func newReportingFixture(t *testing.T, at ...time.Time) *reportingFixture {
@@ -99,6 +100,7 @@ func newReportingFixture(t *testing.T, at ...time.Time) *reportingFixture {
 			return true
 		case "/v25.0/act_123/ads":
 			if f.fail {
+				f.square.clock.Advance(f.failureDelay)
 				w.WriteHeader(503)
 				writeMetaJSON(w, map[string]any{"error": map[string]int{"code": 4}})
 				return true
@@ -456,11 +458,12 @@ func TestMetaReportingSchedulerAndSavedReads(t *testing.T) {
 		t.Fatal("fresh tenant should not contact provider")
 	}
 	f.square.clock.Advance(24 * time.Hour)
+	f.failureDelay = 5 * time.Minute
 	if err := f.refresh.RefreshDue(context.Background()); err == nil {
 		t.Fatal("daily refresh was skipped")
 	}
 	f.fail = false
-	f.square.clock.Advance(time.Hour)
+	f.square.clock.Advance(55 * time.Minute)
 	if err := f.refresh.RefreshDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}

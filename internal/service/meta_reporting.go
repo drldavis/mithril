@@ -49,9 +49,6 @@ func (s *ReportingRefreshService) RefreshDue(ctx context.Context) error {
 			failures = append(failures, reportingServiceError(err))
 			continue
 		}
-		if state.LastAttemptAt != nil && s.now().Sub(*state.LastAttemptAt) < time.Hour {
-			continue
-		}
 		status, _ := reportingFreshness(state, s.now())
 		if state.HasComplete() && status == "current" && s.now().Sub(*state.LastCompleteAt) < 24*time.Hour {
 			continue
