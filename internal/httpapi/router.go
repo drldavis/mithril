@@ -61,6 +61,8 @@ func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.L
 
 	health := handler.NewHealth(databaseHealth)
 	e.GET("/health", health.Get)
+	e.GET("/privacy", handler.Privacy)
+	e.HEAD("/privacy", handler.Privacy)
 	if protected != nil {
 		e.GET("/api/v1/me", protected.Me.Get, protected.Authentication)
 		if protected.Meta != nil {

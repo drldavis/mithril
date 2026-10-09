@@ -247,3 +247,14 @@ Foundation error codes continue to apply. The future dashboard HTTP response con
 - Editing unmatched payments or manually attributing them.
 - Refund and net-payment endpoints.
 - Campaign or ad breakdowns.
+
+## Public privacy policy
+
+### `GET /privacy` and `HEAD /privacy`
+
+Authentication: none. Path/query parameters: none. Request body: none.
+
+Response `200`: `Content-Type: text/html; charset=UTF-8`, `Cache-Control: no-cache`.
+GET returns the complete Flywheel privacy policy as readable HTML without JavaScript;
+HEAD returns the same status and headers with no body. The route does not query the
+database or connected providers.
