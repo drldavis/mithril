@@ -17,11 +17,14 @@ import (
 var fingerprintedAsset = regexp.MustCompile(`[-.][A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$`)
 
 type ProtectedRoutes struct {
-	Authentication echo.MiddlewareFunc
-	Me             *handler.Me
-	Square         *handler.Square
-	Meta           *handler.MetaConnection
-	Connections    *handler.Connections
+	Authentication   echo.MiddlewareFunc
+	Me               *handler.Me
+	Square           *handler.Square
+	Meta             *handler.MetaConnection
+	Connections      *handler.Connections
+	ReportImports    *handler.ReportImports
+	ReportingSources *handler.ReportingSources
+	Dashboard        *handler.Dashboard
 }
 
 type PublicRoutes struct{ Square *handler.Square }
@@ -70,6 +73,18 @@ func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.L
 			e.GET("/oauth/meta/callback", protected.Meta.Callback)
 			e.GET("/api/v1/connections/meta/assets", protected.Meta.Assets, protected.Authentication)
 			e.PUT("/api/v1/connections/meta/selection", protected.Meta.Select, protected.Authentication)
+		}
+
+		if protected.ReportImports != nil {
+			e.POST("/api/v1/reporting/imports/preview", protected.ReportImports.Preview, protected.Authentication)
+			e.POST("/api/v1/reporting/imports", protected.ReportImports.Accept, protected.Authentication)
+			e.GET("/api/v1/reporting/imports/:import_id", protected.ReportImports.Get, protected.Authentication)
+		}
+		if protected.ReportingSources != nil {
+			e.GET("/api/v1/reporting/sources", protected.ReportingSources.Get, protected.Authentication)
+		}
+		if protected.Dashboard != nil {
+			e.GET("/api/v1/dashboard", protected.Dashboard.Get, protected.Authentication)
 		}
 		if protected.Square != nil {
 			e.POST("/api/v1/connections/square/authorize", protected.Square.Authorize, protected.Authentication)

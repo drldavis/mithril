@@ -13,13 +13,13 @@ import (
 )
 
 const readReportingLeads = `-- name: ReadReportingLeads :many
-SELECT l.connection_id, l.ad_account_id, l.lead_id, l.form_id, l.ad_id, l.submitted_at, l.source_status, l.contact_ciphertext, l.contact_nonce, l.contact_key_version, l.observed_at FROM meta_lead_submissions l JOIN provider_connections c ON c.id=l.connection_id
+SELECT l.connection_id, l.ad_account_id, l.lead_id, l.form_id, l.ad_id, l.submitted_at, l.source_status, l.contact_ciphertext, l.contact_nonce, l.contact_key_version, l.observed_at, l.reporting_account_id, l.last_import_id, l.contact_format FROM meta_lead_submissions l JOIN provider_connections c ON c.id=l.connection_id
 WHERE c.tenant_id=$1 AND c.provider='meta' AND l.ad_account_id=$2 ORDER BY l.lead_id LIMIT 100001
 `
 
 type ReadReportingLeadsParams struct {
-	TenantID    uuid.UUID `json:"tenant_id"`
-	AdAccountID string    `json:"ad_account_id"`
+	TenantID    uuid.UUID   `json:"tenant_id"`
+	AdAccountID pgtype.Text `json:"ad_account_id"`
 }
 
 func (q *Queries) ReadReportingLeads(ctx context.Context, arg ReadReportingLeadsParams) ([]MetaLeadSubmission, error) {
@@ -43,6 +43,9 @@ func (q *Queries) ReadReportingLeads(ctx context.Context, arg ReadReportingLeads
 			&i.ContactNonce,
 			&i.ContactKeyVersion,
 			&i.ObservedAt,
+			&i.ReportingAccountID,
+			&i.LastImportID,
+			&i.ContactFormat,
 		); err != nil {
 			return nil, err
 		}
@@ -124,16 +127,16 @@ func (q *Queries) ReadReportingPayments(ctx context.Context, arg ReadReportingPa
 }
 
 const readReportingResults = `-- name: ReadReportingResults :many
-SELECT r.connection_id, r.ad_account_id, r.square_connection_id, r.square_merchant_id, r.cohort_date, r.verified_lead_count, r.converted_lead_count, r.unverified_submission_counts, r.matched_revenue_minor, r.currency, r.revenue_unavailable_reason FROM meta_lead_cohort_daily_results r JOIN provider_connections c ON c.id=r.connection_id
+SELECT r.connection_id, r.ad_account_id, r.square_connection_id, r.square_merchant_id, r.cohort_date, r.verified_lead_count, r.converted_lead_count, r.unverified_submission_counts, r.matched_revenue_minor, r.currency, r.revenue_unavailable_reason, r.reporting_account_id FROM meta_lead_cohort_daily_results r JOIN provider_connections c ON c.id=r.connection_id
 WHERE c.tenant_id=$1 AND c.provider='meta' AND r.ad_account_id=$2
  AND r.square_connection_id=$3 AND r.square_merchant_id=$4 ORDER BY r.cohort_date
 `
 
 type ReadReportingResultsParams struct {
-	TenantID           uuid.UUID `json:"tenant_id"`
-	AdAccountID        string    `json:"ad_account_id"`
-	SquareConnectionID uuid.UUID `json:"square_connection_id"`
-	SquareMerchantID   string    `json:"square_merchant_id"`
+	TenantID           uuid.UUID   `json:"tenant_id"`
+	AdAccountID        pgtype.Text `json:"ad_account_id"`
+	SquareConnectionID uuid.UUID   `json:"square_connection_id"`
+	SquareMerchantID   string      `json:"square_merchant_id"`
 }
 
 func (q *Queries) ReadReportingResults(ctx context.Context, arg ReadReportingResultsParams) ([]MetaLeadCohortDailyResult, error) {
@@ -162,6 +165,7 @@ func (q *Queries) ReadReportingResults(ctx context.Context, arg ReadReportingRes
 			&i.MatchedRevenueMinor,
 			&i.Currency,
 			&i.RevenueUnavailableReason,
+			&i.ReportingAccountID,
 		); err != nil {
 			return nil, err
 		}
@@ -174,13 +178,13 @@ func (q *Queries) ReadReportingResults(ctx context.Context, arg ReadReportingRes
 }
 
 const readReportingSpend = `-- name: ReadReportingSpend :many
-SELECT d.connection_id, d.ad_account_id, d.ad_id, d.form_id, d.report_date, d.amount_minor, d.currency, d.observed_at FROM meta_lead_form_daily_spend d JOIN provider_connections c ON c.id=d.connection_id
+SELECT d.connection_id, d.ad_account_id, d.ad_id, d.form_id, d.report_date, d.amount_minor, d.currency, d.observed_at, d.reporting_account_id, d.last_import_id FROM meta_lead_form_daily_spend d JOIN provider_connections c ON c.id=d.connection_id
 WHERE c.tenant_id=$1 AND c.provider='meta' AND d.ad_account_id=$2 ORDER BY d.report_date,d.ad_id
 `
 
 type ReadReportingSpendParams struct {
-	TenantID    uuid.UUID `json:"tenant_id"`
-	AdAccountID string    `json:"ad_account_id"`
+	TenantID    uuid.UUID   `json:"tenant_id"`
+	AdAccountID pgtype.Text `json:"ad_account_id"`
 }
 
 func (q *Queries) ReadReportingSpend(ctx context.Context, arg ReadReportingSpendParams) ([]MetaLeadFormDailySpend, error) {
@@ -201,6 +205,8 @@ func (q *Queries) ReadReportingSpend(ctx context.Context, arg ReadReportingSpend
 			&i.AmountMinor,
 			&i.Currency,
 			&i.ObservedAt,
+			&i.ReportingAccountID,
+			&i.LastImportID,
 		); err != nil {
 			return nil, err
 		}
