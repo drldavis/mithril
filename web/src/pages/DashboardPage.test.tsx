@@ -150,6 +150,47 @@ describe("Uploaded lead results", () => {
       screen.getByText("No covered reporting period is available yet."),
     ).toBeInTheDocument();
   });
+  it("refreshes unavailable uploaded dates when matching publishes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    window.history.replaceState(
+      null,
+      "",
+      "/?start_date=2026-09-01&end_date=2026-09-30",
+    );
+    const complete = dashboardResponse();
+    let published = false;
+    show(null, async () =>
+      jsonResponse(
+        published
+          ? complete
+          : {
+              ...complete,
+              leads: {
+                status: "unavailable",
+                reason: "processing",
+                verified_count: null,
+                converted_count: null,
+                conversion_rate: null,
+                unverified_submission_count: null,
+                unverified_reasons: {},
+              },
+              revenue: {
+                status: "unavailable",
+                reason: "processing",
+                money: null,
+              },
+            },
+      ),
+    );
+    await screen.findAllByText(/Updating results/);
+    expect(screen.queryByText("$300.00")).not.toBeInTheDocument();
+    published = true;
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(await screen.findByText("$300.00")).toBeInTheDocument();
+    expect(screen.getByText("25% converted so far")).toBeInTheDocument();
+  });
   it("retries a failed report read", async () => {
     let count = 0;
     show(null, async () =>

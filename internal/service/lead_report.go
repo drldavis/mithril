@@ -251,6 +251,11 @@ func (s *ReportingReadService) Report(ctx context.Context, tenant uuid.UUID, que
 		result.PaymentsCheckedThrough = &saved.Account.Published.AsOf
 		result.ResultsUpdatedAt = &saved.Account.Published.PublishedAt
 	}
+	status := uploadedSquareStatus(saved, s.now())
+	pendingCoverageReason := "processing"
+	if status.Reason != nil && *status.Reason != "refresh_overdue" {
+		pendingCoverageReason = *status.Reason
+	}
 	actualStart, actualEnd := start, end
 	if query.StartDate == "" {
 		found := false
@@ -267,6 +272,15 @@ func (s *ReportingReadService) Report(ctx context.Context, tenant uuid.UUID, que
 				result.Leads.Reason = &reason
 				result.Revenue.Reason = &reason
 				result.Spend.Reason = &reason
+			}
+			if published && saved.Account.Published.Revision != saved.Account.Revision {
+				for _, period := range result.LeadUploadedPeriods {
+					if period.StartDate <= end && period.EndDate >= start {
+						result.Leads.Reason = &pendingCoverageReason
+						result.Revenue.Reason = &pendingCoverageReason
+						break
+					}
+				}
 			}
 			return result, nil
 		}
@@ -295,9 +309,12 @@ func (s *ReportingReadService) Report(ctx context.Context, tenant uuid.UUID, que
 			result.Leads.Reason = &reason
 			result.Revenue.Reason = &reason
 		}
+		if published && saved.Account.Published.Revision != saved.Account.Revision && coversUploadedPeriod(result.LeadUploadedPeriods, actualStart, actualEnd) {
+			result.Leads.Reason = &pendingCoverageReason
+			result.Revenue.Reason = &pendingCoverageReason
+		}
 		return result, nil
 	}
-	status := uploadedSquareStatus(saved, s.now())
 	reason := status.Reason
 	if !published {
 		if reason == nil {

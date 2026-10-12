@@ -145,6 +145,50 @@ func TestUploadedReportingMerchantSwitchAndPendingCoverage(t *testing.T) {
 	assertUploadTotals(t, f.report(t, ""), 2, 0, 0)
 }
 
+func TestUploadedReportingPendingCoverageBecomesAvailable(t *testing.T) {
+	for _, test := range []struct {
+		name, previousStart, previousEnd, query string
+	}{
+		{"explicit range", "2026-08-01", "2026-08-31", "?start_date=2026-09-01&end_date=2026-09-30"},
+		{"default range", "2026-06-01", "2026-06-30", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newUploadFixture(t)
+			f.square.connect(t)
+			ctx := context.Background()
+			files := leadCSV("1," + test.previousStart + "T12:00:00Z,456,654,false,old@example.test,,\n")
+			preview, err := f.imports.Preview(ctx, f.square.tenant, "leads", files, service.ReportUploadMetadata{Timezone: "America/Denver", Files: []service.ReportFileMetadata{{Index: 0, StartDate: test.previousStart, EndDate: test.previousEnd}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.accept(t, preview, files, "6991d0f1-993a-4027-ae04-1880a3df929b")
+			if err = f.imports.ProcessPending(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err = f.refresh.RefreshTenant(ctx, f.square.tenant); err != nil {
+				t.Fatal(err)
+			}
+			f.importFiles(t, "leads", leadCSV("2,2026-09-05T12:00:00Z,456,654,false,new@example.test,,\n"))
+			pending := f.report(t, test.query)
+			if pending.Leads.Status != "unavailable" || pending.Leads.Reason == nil || *pending.Leads.Reason != "processing" || pending.Revenue.Reason == nil || *pending.Revenue.Reason != "processing" || pending.Leads.VerifiedCount != nil || pending.Revenue.Money != nil {
+				t.Fatalf("pending coverage must signal processing without old totals: %+v", pending)
+			}
+			gap := f.report(t, "?start_date=2026-07-01&end_date=2026-09-30")
+			if gap.Leads.Reason == nil || *gap.Leads.Reason != "outside_uploaded_periods" {
+				t.Fatalf("genuine gap labeled processing: %+v", gap)
+			}
+			if err = f.refresh.RefreshTenant(ctx, f.square.tenant); err != nil {
+				t.Fatal(err)
+			}
+			complete := f.report(t, test.query)
+			assertUploadTotals(t, complete, 1, 0, 0)
+			if complete.Leads.Status != "current" || complete.Leads.Reason != nil {
+				t.Fatalf("published coverage not current: %+v", complete)
+			}
+		})
+	}
+}
+
 func TestUploadedReportingDiscardsConcurrentImport(t *testing.T) {
 	f := newUploadFixture(t)
 	f.square.connect(t)
