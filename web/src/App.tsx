@@ -5,7 +5,7 @@ import { AuthenticationGate } from "./auth/AuthenticationGate";
 import type { ClerkSession } from "./auth/ClerkSession";
 import { ProtectedShell } from "./components/ProtectedShell";
 import { makeDashboardApi } from "./api/DashboardApi";
-import { makePaymentIssuesApi } from "./api/PaymentIssuesApi";
+import { makeReportingApi } from "./api/ReportingApi";
 import { navigateExternal } from "./navigation";
 
 interface AppProps {
@@ -24,10 +24,7 @@ export function App({
   const meApi = useMemo(() => makeMeApi(fetcher), [fetcher]);
   const connectionsApi = useMemo(() => makeConnectionsApi(fetcher), [fetcher]);
   const dashboardApi = useMemo(() => makeDashboardApi(fetcher), [fetcher]);
-  const paymentIssuesApi = useMemo(
-    () => makePaymentIssuesApi(fetcher),
-    [fetcher],
-  );
+  const reportingApi = useMemo(() => makeReportingApi(fetcher), [fetcher]);
   return (
     <AuthenticationGate
       meApi={meApi}
@@ -39,7 +36,7 @@ export function App({
           onSignOut={signOut}
           connectionsApi={connectionsApi}
           dashboardApi={dashboardApi}
-          paymentIssuesApi={paymentIssuesApi}
+          reportingApi={reportingApi}
           access={{ getToken: session.getToken, onAuthFailure }}
           authorizeNavigation={authorizeNavigation}
         />

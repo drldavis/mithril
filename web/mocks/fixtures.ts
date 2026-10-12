@@ -91,83 +91,85 @@ export function dashboardFixture(
   range: DateRange,
   scenario: MockScenario,
 ): Dashboard {
-  const days =
-    (Date.parse(`${range.end_date}T12:00:00Z`) -
-      Date.parse(`${range.start_date}T12:00:00Z`)) /
-      86400000 +
-    1;
-  const unit = Math.round((13000 * days) / 30);
-  const empty = scenario === "empty";
-  const sent = empty ? 0 : Math.round((795000 * days) / 30);
-  const unmatched = empty ? 0 : unit * 10;
-  const attention = scenario === "delivery-attention" ? 3 : 0;
-  const completed = sent + unmatched + attention * unit;
-  const money = (amount_minor: number) => ({ amount_minor, currency: "USD" });
-  const metaUnavailable = [
+  const unavailable = [
     "setup",
-    "reauthorization",
-    "empty-assets",
-    "partial-unavailable",
     "unavailable",
-  ].includes(scenario);
-  const squareUnavailable = [
-    "setup",
-    "reauthorization",
     "square-unavailable",
-    "unavailable",
+    "reauthorization",
   ].includes(scenario);
-  const spend =
-    empty || scenario === "zero-spend" ? 0 : Math.round((240000 * days) / 30);
-  const revenue = empty ? 0 : Math.round((780000 * days) / 30);
-  const metaContext = {
-    attribution_setting: "7-day click, 1-day view",
-    reporting_date_basis: "impression",
-  };
+  const stale = ["stale", "square-stale"].includes(scenario);
+  const empty = scenario === "empty";
+  const status = stale ? "stale" : "current";
+  const reason = stale ? "square_refresh_failed" : null;
   return {
+    label: "Results for uploaded leads",
     date_range: { ...range, timezone: "America/Denver" },
-    meta: metaUnavailable
+    actual_date_range: range,
+    lead_uploaded_periods: unavailable ? [] : [range],
+    spend_uploaded_periods: scenario === "partial-unavailable" ? [] : [range],
+    payments_checked_through: unavailable ? null : "2026-10-02T19:00:00Z",
+    results_updated_at: unavailable ? null : "2026-10-02T19:00:00Z",
+    leads: unavailable
       ? {
           status: "unavailable",
-          spend: null,
-          attributed_revenue: null,
-          roas: null,
-          last_refreshed_at: null,
-          ...metaContext,
+          reason: "not_uploaded",
+          verified_count: null,
+          converted_count: null,
+          conversion_rate: null,
+          unverified_submission_count: null,
+          unverified_reasons: {},
         }
       : {
-          status: scenario === "stale" ? "stale" : "current",
-          spend: money(spend),
-          attributed_revenue: money(revenue),
-          roas: spend === 0 ? null : revenue / spend,
-          last_refreshed_at: `${range.end_date}T18:30:00Z`,
-          ...metaContext,
+          status,
+          reason,
+          verified_count: empty ? 0 : 20,
+          converted_count: empty ? 0 : 5,
+          conversion_rate: empty ? null : 0.25,
+          unverified_submission_count: empty ? 0 : 2,
+          unverified_reasons: { missing_contact: empty ? 0 : 2 },
         },
-    square: squareUnavailable
-      ? {
-          status: "unavailable",
-          completed_payment_value: null,
-          sent_payment_value: null,
-          coverage_percent: null,
-          sent_payment_count: null,
-          unmatched_payment_count: null,
-          unmatched_payment_value: null,
-          delivery_attention_count: null,
-          last_synced_at: null,
-        }
+    spend:
+      scenario === "partial-unavailable"
+        ? { status: "unavailable", reason: "not_uploaded", money: null }
+        : {
+            status: "current",
+            reason: null,
+            money: {
+              amount_minor: empty || scenario === "zero-spend" ? 0 : 240000,
+              currency: "USD",
+            },
+          },
+    revenue: unavailable
+      ? { status: "unavailable", reason: "not_uploaded", money: null }
       : {
-          status: scenario === "square-stale" ? "stale" : "current",
-          completed_payment_value: money(completed),
-          sent_payment_value: money(sent),
-          coverage_percent:
-            completed === 0
-              ? null
-              : Math.round((sent / completed) * 10000) / 100,
-          sent_payment_count: empty ? 0 : 64,
-          unmatched_payment_count: empty ? 0 : 10,
-          unmatched_payment_value: money(unmatched),
-          delivery_attention_count: attention,
-          last_synced_at: `${range.end_date}T19:00:00Z`,
+          status,
+          reason,
+          money: { amount_minor: empty ? 0 : 780000, currency: "USD" },
         },
+    notes: [
+      "Earlier customer payments outside available Square history may not be known.",
+    ],
+  };
+}
+export function reportingSourcesFixture() {
+  return {
+    timezone: "America/Denver",
+    currency: "USD",
+    square: {
+      status: "current",
+      payments_checked_through: "2026-10-02T19:00:00Z",
+      reason: null,
+    },
+    leads: {
+      latest_import: null,
+      last_successful_import_at: "2026-10-02T18:00:00Z",
+      uploaded_periods: [{ start_date: "2026-09-01", end_date: "2026-09-30" }],
+    },
+    spend: {
+      latest_import: null,
+      last_successful_import_at: null,
+      uploaded_periods: [],
+    },
   };
 }
 export function paymentIssuesFixture(
@@ -175,12 +177,15 @@ export function paymentIssuesFixture(
   category: IssueCategory,
   scenario: MockScenario,
 ): PaymentIssue[] {
-  const summary = dashboardFixture(range, scenario).square;
   const count =
-    (category === "unmatched"
-      ? summary.unmatched_payment_count
-      : summary.delivery_attention_count) ?? 0;
-  const unit = (summary.unmatched_payment_value?.amount_minor ?? 0) / 10;
+    scenario === "empty" || scenario === "unavailable"
+      ? 0
+      : category === "unmatched"
+        ? 10
+        : scenario === "delivery-attention"
+          ? 3
+          : 0;
+  const unit = 13000;
   const days =
     (Date.parse(`${range.end_date}T12:00:00Z`) -
       Date.parse(`${range.start_date}T12:00:00Z`)) /

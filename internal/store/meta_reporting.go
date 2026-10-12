@@ -173,7 +173,7 @@ func (s *ReportingStore) ReadMatchingInputs(ctx context.Context, tenant uuid.UUI
 	}
 	q := New(tx)
 	result := ReportingInputs{}
-	leads, err := q.ReadReportingLeads(ctx, ReadReportingLeadsParams{TenantID: tenant, AdAccountID: scope.AccountID})
+	leads, err := q.ReadReportingLeads(ctx, ReadReportingLeadsParams{TenantID: tenant, AdAccountID: nullableText(&scope.AccountID)})
 	if err != nil {
 		return result, err
 	}
@@ -206,14 +206,14 @@ func (s *ReportingStore) ReadCompleteReport(ctx context.Context, tenant uuid.UUI
 	report := ReportingReport{State: state}
 	if state.HasComplete() {
 		q := New(tx)
-		spend, err := q.ReadReportingSpend(ctx, ReadReportingSpendParams{TenantID: tenant, AdAccountID: state.Scope.AccountID})
+		spend, err := q.ReadReportingSpend(ctx, ReadReportingSpendParams{TenantID: tenant, AdAccountID: nullableText(&state.Scope.AccountID)})
 		if err != nil {
 			return report, err
 		}
 		for _, row := range spend {
-			report.Spend = append(report.Spend, ReportingSpend{AdID: row.AdID, FormID: row.FormID, Date: row.ReportDate.Time.Format(time.DateOnly), Currency: row.Currency, AmountMinor: row.AmountMinor, ObservedAt: row.ObservedAt.Time})
+			report.Spend = append(report.Spend, ReportingSpend{AdID: row.AdID, FormID: row.FormID.String, Date: row.ReportDate.Time.Format(time.DateOnly), Currency: row.Currency, AmountMinor: row.AmountMinor, ObservedAt: row.ObservedAt.Time})
 		}
-		results, err := q.ReadReportingResults(ctx, ReadReportingResultsParams{TenantID: tenant, AdAccountID: state.Scope.AccountID, SquareConnectionID: state.Scope.SquareConnectionID, SquareMerchantID: state.Scope.MerchantID})
+		results, err := q.ReadReportingResults(ctx, ReadReportingResultsParams{TenantID: tenant, AdAccountID: nullableText(&state.Scope.AccountID), SquareConnectionID: state.Scope.SquareConnectionID, SquareMerchantID: state.Scope.MerchantID})
 		if err != nil {
 			return report, err
 		}
@@ -272,19 +272,22 @@ func (s *ReportingStore) CommitCompleteRefresh(ctx context.Context, tenant uuid.
 		return ErrReportingScopeChanged
 	}
 	scope := state.Scope
+	var reportingAccount uuid.UUID
+	err = tx.QueryRow(ctx, `INSERT INTO reporting_accounts(tenant_id,source_kind,legacy_meta_connection_id,meta_ad_account_id,timezone,currency)
+ VALUES($1,'meta_api',$2,$3,$4,$5) ON CONFLICT(legacy_meta_connection_id,meta_ad_account_id) WHERE source_kind='meta_api'
+ DO UPDATE SET timezone=EXCLUDED.timezone,currency=EXCLUDED.currency RETURNING id`, tenant, scope.MetaConnectionID, scope.AccountID, scope.Timezone, scope.Currency).Scan(&reportingAccount)
+	if err != nil {
+		return err
+	}
 	for _, l := range refresh.Inputs.Leads {
-		_, err = tx.Exec(ctx, `INSERT INTO meta_lead_submissions(connection_id,ad_account_id,lead_id,ad_id,form_id,submitted_at,source_status,contact_ciphertext,contact_nonce,contact_key_version,observed_at) VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9,NULLIF($10,''),$11)
-  ON CONFLICT(connection_id,ad_account_id,lead_id) DO UPDATE SET ad_id=EXCLUDED.ad_id,form_id=EXCLUDED.form_id,submitted_at=EXCLUDED.submitted_at,source_status=EXCLUDED.source_status,contact_ciphertext=EXCLUDED.contact_ciphertext,contact_nonce=EXCLUDED.contact_nonce,contact_key_version=EXCLUDED.contact_key_version,observed_at=EXCLUDED.observed_at`, scope.MetaConnectionID, scope.AccountID, l.ID, l.AdID, l.FormID, l.SubmittedAt, l.Source, l.Contact.Ciphertext, l.Contact.Nonce, l.Contact.KeyID, l.ObservedAt)
+		_, err = tx.Exec(ctx, `INSERT INTO meta_lead_submissions(connection_id,ad_account_id,lead_id,ad_id,form_id,submitted_at,source_status,contact_ciphertext,contact_nonce,contact_key_version,observed_at,reporting_account_id) VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9,NULLIF($10,''),$11,$12)
+  ON CONFLICT(reporting_account_id,lead_id) DO UPDATE SET ad_id=EXCLUDED.ad_id,form_id=EXCLUDED.form_id,submitted_at=EXCLUDED.submitted_at,source_status=EXCLUDED.source_status,contact_ciphertext=EXCLUDED.contact_ciphertext,contact_nonce=EXCLUDED.contact_nonce,contact_key_version=EXCLUDED.contact_key_version,observed_at=EXCLUDED.observed_at`, scope.MetaConnectionID, scope.AccountID, l.ID, l.AdID, l.FormID, l.SubmittedAt, l.Source, l.Contact.Ciphertext, l.Contact.Nonce, l.Contact.KeyID, l.ObservedAt, reportingAccount)
 		if err != nil {
 			return err
 		}
 	}
 	for _, p := range refresh.Inputs.Payments {
-		_, err = tx.Exec(ctx, `INSERT INTO square_payments(connection_id,square_payment_id,square_location_id,provider_updated_at,amount_minor,currency,completed_at,eligibility,
-   reporting_merchant_id,reporting_customer_id,reporting_gross_amount_minor,reporting_currency,reporting_created_at,reporting_captured_at,reporting_provider_updated_at,reporting_payment_status,reporting_timing_basis,reporting_contact_ciphertext,reporting_contact_nonce,reporting_contact_key_version,reporting_contact_checked_at)
-   VALUES($1,$2,$3,$4::timestamptz,$17,$6,COALESCE($7::timestamptz,$4::timestamptz),'reporting_only',$8,NULLIF($9,''),$5,$6,$10,$7::timestamptz,$4::timestamptz,$11,$12,$13,$14,NULLIF($15,''),$16)
-   ON CONFLICT(connection_id,square_payment_id) DO UPDATE SET reporting_merchant_id=EXCLUDED.reporting_merchant_id,reporting_customer_id=EXCLUDED.reporting_customer_id,reporting_gross_amount_minor=EXCLUDED.reporting_gross_amount_minor,reporting_currency=EXCLUDED.reporting_currency,reporting_created_at=EXCLUDED.reporting_created_at,reporting_captured_at=EXCLUDED.reporting_captured_at,reporting_provider_updated_at=EXCLUDED.reporting_provider_updated_at,reporting_payment_status=EXCLUDED.reporting_payment_status,reporting_timing_basis=EXCLUDED.reporting_timing_basis,reporting_contact_ciphertext=EXCLUDED.reporting_contact_ciphertext,reporting_contact_nonce=EXCLUDED.reporting_contact_nonce,reporting_contact_key_version=EXCLUDED.reporting_contact_key_version,reporting_contact_checked_at=EXCLUDED.reporting_contact_checked_at`, scope.SquareConnectionID, p.ID, p.LocationID, p.UpdatedAt, p.GrossAmount, p.Currency, p.CapturedAt, scope.MerchantID, p.CustomerID, p.CreatedAt, p.Status, p.TimingBasis, p.Contact.Ciphertext, p.Contact.Nonce, p.Contact.KeyID, p.ContactCheckedAt, p.AmountMinor)
-		if err != nil {
+		if err = upsertReportingPayment(ctx, tx, scope.SquareConnectionID, scope.MerchantID, p); err != nil {
 			return err
 		}
 	}
@@ -293,7 +296,7 @@ func (s *ReportingStore) CommitCompleteRefresh(ctx context.Context, tenant uuid.
 		return err
 	}
 	for _, d := range refresh.Spend {
-		_, err = tx.Exec(ctx, `INSERT INTO meta_lead_form_daily_spend VALUES($1,$2,$3,$4,$5::date,$6,$7,$8) ON CONFLICT(connection_id,ad_account_id,ad_id,report_date) DO UPDATE SET form_id=EXCLUDED.form_id,amount_minor=EXCLUDED.amount_minor,currency=EXCLUDED.currency,observed_at=EXCLUDED.observed_at`, scope.MetaConnectionID, scope.AccountID, d.AdID, d.FormID, d.Date, d.AmountMinor, d.Currency, d.ObservedAt)
+		_, err = tx.Exec(ctx, `INSERT INTO meta_lead_form_daily_spend(connection_id,ad_account_id,ad_id,form_id,report_date,amount_minor,currency,observed_at,reporting_account_id) VALUES($1,$2,$3,$4,$5::date,$6,$7,$8,$9) ON CONFLICT(reporting_account_id,ad_id,report_date) DO UPDATE SET form_id=EXCLUDED.form_id,amount_minor=EXCLUDED.amount_minor,currency=EXCLUDED.currency,observed_at=EXCLUDED.observed_at`, scope.MetaConnectionID, scope.AccountID, d.AdID, d.FormID, d.Date, d.AmountMinor, d.Currency, d.ObservedAt, reportingAccount)
 		if err != nil {
 			return err
 		}
@@ -307,7 +310,7 @@ func (s *ReportingStore) CommitCompleteRefresh(ctx context.Context, tenant uuid.
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO meta_lead_cohort_daily_results VALUES($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,NULLIF($11,''))`, scope.MetaConnectionID, scope.AccountID, scope.SquareConnectionID, scope.MerchantID, d.Date, d.Verified, d.Converted, reasons, d.Revenue, d.Currency, d.RevenueReason)
+		_, err = tx.Exec(ctx, `INSERT INTO meta_lead_cohort_daily_results(connection_id,ad_account_id,square_connection_id,square_merchant_id,cohort_date,verified_lead_count,converted_lead_count,unverified_submission_counts,matched_revenue_minor,currency,revenue_unavailable_reason,reporting_account_id) VALUES($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,NULLIF($11,''),$12)`, scope.MetaConnectionID, scope.AccountID, scope.SquareConnectionID, scope.MerchantID, d.Date, d.Verified, d.Converted, reasons, d.Revenue, d.Currency, d.RevenueReason, reportingAccount)
 		if err != nil {
 			return err
 		}
@@ -321,4 +324,12 @@ func (s *ReportingStore) CommitCompleteRefresh(ctx context.Context, tenant uuid.
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func upsertReportingPayment(ctx context.Context, db DBTX, connection uuid.UUID, merchant string, p ReportingPayment) error {
+	_, err := db.Exec(ctx, `INSERT INTO square_payments(connection_id,square_payment_id,square_location_id,provider_updated_at,amount_minor,currency,completed_at,eligibility,
+   reporting_merchant_id,reporting_customer_id,reporting_gross_amount_minor,reporting_currency,reporting_created_at,reporting_captured_at,reporting_provider_updated_at,reporting_payment_status,reporting_timing_basis,reporting_contact_ciphertext,reporting_contact_nonce,reporting_contact_key_version,reporting_contact_checked_at)
+   VALUES($1,$2,$3,$4::timestamptz,$17,$6,COALESCE($7::timestamptz,$4::timestamptz),'reporting_only',$8,NULLIF($9,''),$5,$6,$10,$7::timestamptz,$4::timestamptz,$11,$12,$13,$14,NULLIF($15,''),$16)
+   ON CONFLICT(connection_id,square_payment_id) DO UPDATE SET reporting_merchant_id=EXCLUDED.reporting_merchant_id,reporting_customer_id=EXCLUDED.reporting_customer_id,reporting_gross_amount_minor=EXCLUDED.reporting_gross_amount_minor,reporting_currency=EXCLUDED.reporting_currency,reporting_created_at=EXCLUDED.reporting_created_at,reporting_captured_at=EXCLUDED.reporting_captured_at,reporting_provider_updated_at=EXCLUDED.reporting_provider_updated_at,reporting_payment_status=EXCLUDED.reporting_payment_status,reporting_timing_basis=EXCLUDED.reporting_timing_basis,reporting_contact_ciphertext=EXCLUDED.reporting_contact_ciphertext,reporting_contact_nonce=EXCLUDED.reporting_contact_nonce,reporting_contact_key_version=EXCLUDED.reporting_contact_key_version,reporting_contact_checked_at=EXCLUDED.reporting_contact_checked_at`, connection, p.ID, p.LocationID, p.UpdatedAt, p.GrossAmount, p.Currency, p.CapturedAt, merchant, p.CustomerID, p.CreatedAt, p.Status, p.TimingBasis, p.Contact.Ciphertext, p.Contact.Nonce, p.Contact.KeyID, p.ContactCheckedAt, p.AmountMinor)
+	return err
 }

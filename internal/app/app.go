@@ -15,7 +15,6 @@ import (
 	"github.com/drldavis/mithril/internal/database"
 	"github.com/drldavis/mithril/internal/handler"
 	"github.com/drldavis/mithril/internal/httpapi"
-	"github.com/drldavis/mithril/internal/meta"
 	authmiddleware "github.com/drldavis/mithril/internal/middleware"
 	"github.com/drldavis/mithril/internal/service"
 	"github.com/drldavis/mithril/internal/square"
@@ -69,17 +68,19 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 	if squareClient != nil {
 		loops = append(loops, background.Loop{Name: "square", Run: func(ctx context.Context) error { return background.RunSquare(ctx, squareService, logger, nil) }})
 	}
-	if squareClient != nil && applicationConfig.Meta.Configured() {
-		cfg := applicationConfig.Meta
-		metaClient := meta.NewClient(meta.Config{AppID: cfg.AppID, AppSecret: cfg.AppSecret, LoginConfigID: cfg.LoginConfigID, PartnerBusinessID: cfg.PartnerBusinessID, PartnerSystemUserToken: cfg.PartnerSystemUserToken, RedirectURI: cfg.RedirectURI})
-		if applicationConfig.ReportingTestMode {
-			reporting := service.NewReportingTestService(store.NewReportingStore(pool), providerCredentials, metaClient, squareService, applicationConfig.Environment, nil)
-			loops = append(loops, background.Loop{Name: "meta-reporting-test", Run: func(ctx context.Context) error { return background.RunMetaReportingTest(ctx, reporting, logger, nil) }})
-		} else {
-			reporting := service.NewReportingRefreshService(store.NewReportingStore(pool), providerCredentials, credentials.NewVault(applicationConfig.CredentialKeyring), metaClient, squareService, nil)
-			loops = append(loops, background.Loop{Name: "meta-reporting", Run: func(ctx context.Context) error { return background.RunMetaReporting(ctx, reporting, logger, nil) }})
-		}
-	}
+
+	reportingStore := store.NewReportingStore(pool)
+	reportingVault := credentials.NewVault(applicationConfig.CredentialKeyring)
+	imports := service.NewReportImportService(reportingStore, reportingVault, nil)
+	reads := service.NewReportingReadService(reportingStore, nil)
+	uploaded := service.NewUploadedLeadRefreshService(reportingStore, reportingVault, squareService, nil)
+	routes.ReportImports = handler.NewReportImports(imports)
+	routes.ReportingSources = handler.NewReportingSources(reads)
+	routes.Dashboard = handler.NewDashboard(reads)
+	loops = append(loops,
+		background.Loop{Name: "report-imports", Run: func(ctx context.Context) error { return background.RunReportImports(ctx, imports, logger, nil) }},
+		background.Loop{Name: "uploaded-reporting", Run: func(ctx context.Context) error { return background.RunUploadedReporting(ctx, uploaded, logger, nil) }})
+
 	application, err := New(applicationConfig, logger, Dependencies{
 		CloseDatabase:       pool.Close,
 		DatabaseHealth:      pool,

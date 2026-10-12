@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/drldavis/mithril/internal/service"
+	"github.com/drldavis/mithril/internal/store"
 	"github.com/labstack/echo/v4"
 )
 
@@ -49,6 +50,22 @@ func ErrorHandler(err error, c echo.Context) {
 	}
 
 	switch {
+	case errors.Is(err, service.ErrReportInput):
+		status, code, message = 400, "invalid_request", "The upload request is invalid."
+	case errors.Is(err, service.ErrReportSize):
+		status, code, message = 413, "upload_too_large", "Upload at most 25 MiB and 100,000 rows."
+	case errors.Is(err, service.ErrReportMedia):
+		status, code, message = 415, "unsupported_media_type", "Upload CSV files using multipart form data."
+	case errors.Is(err, service.ErrPreviewChanged):
+		status, code, message = 409, "preview_changed", "The files or reporting data changed. Review this upload again."
+	case errors.Is(err, service.ErrPreviewExpired):
+		status, code, message = 410, "preview_expired", "The review expired. Review this upload again."
+	case errors.Is(err, store.ErrImportConflict):
+		status, code, message = 409, "idempotency_conflict", "This retry key was already used for a different upload."
+	case errors.Is(err, store.ErrImportNotFound):
+		status, code, message = 404, "not_found", "The requested resource was not found."
+	case errors.Is(err, service.ErrReportingDateRange):
+		status, code, message = 400, "invalid_date_range", "Provide both dates in YYYY-MM-DD format, with the start on or before the end."
 	case errors.Is(err, service.ErrConnectionNotReady):
 		status, code, message = http.StatusConflict, "connection_not_ready", "The connection requires authorization."
 	case errors.Is(err, service.ErrAssetUnavailable):

@@ -75,30 +75,106 @@ export function connectedResponse() {
 
 export function dashboardResponse() {
   return {
+    label: "Results for uploaded leads",
     date_range: {
       start_date: "2026-09-01",
       end_date: "2026-09-30",
       timezone: "America/Denver",
     },
-    meta: {
+    actual_date_range: { start_date: "2026-09-01", end_date: "2026-09-30" },
+    lead_uploaded_periods: [
+      { start_date: "2026-09-01", end_date: "2026-09-30" },
+    ],
+    spend_uploaded_periods: [
+      { start_date: "2026-09-01", end_date: "2026-09-30" },
+    ],
+    payments_checked_through: "2026-10-02T19:00:00Z",
+    results_updated_at: "2026-10-02T19:00:00Z",
+    leads: {
       status: "current",
-      spend: { amount_minor: 240000, currency: "USD" },
-      attributed_revenue: { amount_minor: 780000, currency: "USD" },
-      roas: 3.25,
-      last_refreshed_at: "2026-10-02T18:30:00Z",
-      attribution_setting: "7-day click, 1-day view",
-      reporting_date_basis: "impression",
+      reason: null,
+      verified_count: 4,
+      converted_count: 1,
+      conversion_rate: 0.25,
+      unverified_submission_count: 2,
+      unverified_reasons: { missing_contact: 2 },
     },
+    spend: {
+      status: "current",
+      reason: null,
+      money: { amount_minor: 10000, currency: "USD" },
+    },
+    revenue: {
+      status: "current",
+      reason: null,
+      money: { amount_minor: 30000, currency: "USD" },
+    },
+    notes: ["Prior customer history may be incomplete."],
+  };
+}
+export function sourcesResponse() {
+  return {
+    timezone: null,
+    currency: "USD",
     square: {
-      status: "current",
-      completed_payment_value: { amount_minor: 925000, currency: "USD" },
-      sent_payment_value: { amount_minor: 795000, currency: "USD" },
-      coverage_percent: 85.95,
-      sent_payment_count: 64,
-      unmatched_payment_count: 10,
-      unmatched_payment_value: { amount_minor: 130000, currency: "USD" },
-      delivery_attention_count: 0,
-      last_synced_at: "2026-10-02T19:00:00Z",
+      status: "not_started",
+      payments_checked_through: null,
+      reason: "square_connection_required",
     },
+    leads: {
+      latest_import: null,
+      last_successful_import_at: null,
+      uploaded_periods: [],
+    },
+    spend: {
+      latest_import: null,
+      last_successful_import_at: null,
+      uploaded_periods: [],
+    },
+  };
+}
+export function previewResponse() {
+  return {
+    ready: true,
+    preview_token: "sealed-review",
+    expires_at: "2026-10-10T21:00:00Z",
+    kind: "leads",
+    timezone: "America/Denver",
+    currency: "USD",
+    required_fields: [],
+    files: [
+      {
+        file_index: 0,
+        filename: "leads.csv",
+        row_count: 2,
+        start_date: "2026-09-01",
+        end_date: "2026-09-30",
+        period_source: "provided",
+        errors: [],
+        warnings: [],
+      },
+    ],
+    summary: {
+      new_records: 2,
+      updated_records: 0,
+      unchanged_records: 0,
+      excluded_records: 0,
+      excluded_by_reason: {},
+    },
+  };
+}
+export function importResponse(status = "succeeded") {
+  return {
+    id: "import-one",
+    kind: "leads",
+    status,
+    submitted_at: "2026-10-10T20:00:00Z",
+    completed_at:
+      status === "queued" || status === "processing"
+        ? null
+        : "2026-10-10T20:01:00Z",
+    files: previewResponse().files,
+    summary: previewResponse().summary,
+    failure: null,
   };
 }

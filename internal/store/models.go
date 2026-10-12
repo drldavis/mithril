@@ -10,8 +10,8 @@ import (
 )
 
 type MetaLeadCohortDailyResult struct {
-	ConnectionID               uuid.UUID   `json:"connection_id"`
-	AdAccountID                string      `json:"ad_account_id"`
+	ConnectionID               pgtype.UUID `json:"connection_id"`
+	AdAccountID                pgtype.Text `json:"ad_account_id"`
 	SquareConnectionID         uuid.UUID   `json:"square_connection_id"`
 	SquareMerchantID           string      `json:"square_merchant_id"`
 	CohortDate                 pgtype.Date `json:"cohort_date"`
@@ -21,31 +21,37 @@ type MetaLeadCohortDailyResult struct {
 	MatchedRevenueMinor        pgtype.Int8 `json:"matched_revenue_minor"`
 	Currency                   string      `json:"currency"`
 	RevenueUnavailableReason   pgtype.Text `json:"revenue_unavailable_reason"`
+	ReportingAccountID         uuid.UUID   `json:"reporting_account_id"`
 }
 
 type MetaLeadFormDailySpend struct {
-	ConnectionID uuid.UUID          `json:"connection_id"`
-	AdAccountID  string             `json:"ad_account_id"`
-	AdID         string             `json:"ad_id"`
-	FormID       string             `json:"form_id"`
-	ReportDate   pgtype.Date        `json:"report_date"`
-	AmountMinor  int64              `json:"amount_minor"`
-	Currency     string             `json:"currency"`
-	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+	ConnectionID       pgtype.UUID        `json:"connection_id"`
+	AdAccountID        pgtype.Text        `json:"ad_account_id"`
+	AdID               string             `json:"ad_id"`
+	FormID             pgtype.Text        `json:"form_id"`
+	ReportDate         pgtype.Date        `json:"report_date"`
+	AmountMinor        int64              `json:"amount_minor"`
+	Currency           string             `json:"currency"`
+	ObservedAt         pgtype.Timestamptz `json:"observed_at"`
+	ReportingAccountID uuid.UUID          `json:"reporting_account_id"`
+	LastImportID       pgtype.UUID        `json:"last_import_id"`
 }
 
 type MetaLeadSubmission struct {
-	ConnectionID      uuid.UUID          `json:"connection_id"`
-	AdAccountID       string             `json:"ad_account_id"`
-	LeadID            string             `json:"lead_id"`
-	FormID            pgtype.Text        `json:"form_id"`
-	AdID              pgtype.Text        `json:"ad_id"`
-	SubmittedAt       pgtype.Timestamptz `json:"submitted_at"`
-	SourceStatus      string             `json:"source_status"`
-	ContactCiphertext []byte             `json:"contact_ciphertext"`
-	ContactNonce      []byte             `json:"contact_nonce"`
-	ContactKeyVersion pgtype.Text        `json:"contact_key_version"`
-	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
+	ConnectionID       pgtype.UUID        `json:"connection_id"`
+	AdAccountID        pgtype.Text        `json:"ad_account_id"`
+	LeadID             string             `json:"lead_id"`
+	FormID             pgtype.Text        `json:"form_id"`
+	AdID               pgtype.Text        `json:"ad_id"`
+	SubmittedAt        pgtype.Timestamptz `json:"submitted_at"`
+	SourceStatus       string             `json:"source_status"`
+	ContactCiphertext  []byte             `json:"contact_ciphertext"`
+	ContactNonce       []byte             `json:"contact_nonce"`
+	ContactKeyVersion  pgtype.Text        `json:"contact_key_version"`
+	ObservedAt         pgtype.Timestamptz `json:"observed_at"`
+	ReportingAccountID uuid.UUID          `json:"reporting_account_id"`
+	LastImportID       pgtype.UUID        `json:"last_import_id"`
+	ContactFormat      string             `json:"contact_format"`
 }
 
 type MetaOauthAttempt struct {
@@ -90,6 +96,46 @@ type ProviderConnection struct {
 	MetaReportingLastAttemptAt  pgtype.Timestamptz `json:"meta_reporting_last_attempt_at"`
 	MetaReportingFailureReason  pgtype.Text        `json:"meta_reporting_failure_reason"`
 	MetaReportingFailureScope   []byte             `json:"meta_reporting_failure_scope"`
+}
+
+type ReportImport struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	ReportingAccountID uuid.UUID          `json:"reporting_account_id"`
+	Kind               string             `json:"kind"`
+	IdempotencyKey     uuid.UUID          `json:"idempotency_key"`
+	RequestDigest      []byte             `json:"request_digest"`
+	PreviewRevision    int64              `json:"preview_revision"`
+	ParserVersion      int32              `json:"parser_version"`
+	Status             string             `json:"status"`
+	SubmittedAt        pgtype.Timestamptz `json:"submitted_at"`
+	CompletedAt        pgtype.Timestamptz `json:"completed_at"`
+	Files              []byte             `json:"files"`
+	Summary            []byte             `json:"summary"`
+	PayloadCiphertext  []byte             `json:"payload_ciphertext"`
+	PayloadNonce       []byte             `json:"payload_nonce"`
+	PayloadKeyVersion  pgtype.Text        `json:"payload_key_version"`
+	FailureCode        pgtype.Text        `json:"failure_code"`
+	AppliedRevision    pgtype.Int8        `json:"applied_revision"`
+}
+
+type ReportingAccount struct {
+	ID                     uuid.UUID          `json:"id"`
+	TenantID               uuid.UUID          `json:"tenant_id"`
+	SourceKind             string             `json:"source_kind"`
+	MetaAdAccountID        pgtype.Text        `json:"meta_ad_account_id"`
+	LegacyMetaConnectionID pgtype.UUID        `json:"legacy_meta_connection_id"`
+	Timezone               pgtype.Text        `json:"timezone"`
+	Currency               pgtype.Text        `json:"currency"`
+	SourceRevision         int64              `json:"source_revision"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	SquareCheckpoint       []byte             `json:"square_checkpoint"`
+	SquareLastAttemptAt    pgtype.Timestamptz `json:"square_last_attempt_at"`
+	SquareLastCompleteAt   pgtype.Timestamptz `json:"square_last_complete_at"`
+	SquareFailure          []byte             `json:"square_failure"`
+	PublishedReport        []byte             `json:"published_report"`
+	ReportFailure          []byte             `json:"report_failure"`
 }
 
 type SquareOauthAttempt struct {

@@ -17,6 +17,7 @@
     "mocks/fixtures.ts",
     "src/dates.ts",
     "src/api/dashboardSchemas.ts",
+    "src/api/reportingSchemas.ts",
     "src/api/paymentIssueSchemas.ts",
     "src/api/connectionSchemas.ts"
   ]
