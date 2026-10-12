@@ -1,9 +1,15 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Fetch } from "../api/http";
 import {
-  connectedResponse,
   dashboardResponse,
   deferredResponse,
   errorResponse,
@@ -11,360 +17,195 @@ import {
   mockFetcher,
   testSession,
 } from "../test/http";
-const query = "start_date=2026-09-01&end_date=2026-09-30";
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-10-15T18:00:00Z"));
-});
 afterEach(() => {
   window.history.replaceState(null, "", "/");
   vi.useRealTimers();
 });
-function show(fetcher: Fetch = mockFetcher(), search = query) {
-  window.history.replaceState(null, "", `/${search ? `?${search}` : ""}`);
-  const session = testSession();
-  render(
-    <App fetcher={fetcher} session={session} signIn={<p>Clerk sign in</p>} />,
-  );
-  return session;
-}
-function summaryFetcher(body: unknown) {
+function show(body: unknown = dashboardResponse(), override?: Fetch) {
   const fallback = mockFetcher();
-  return vi.fn<Fetch>((input, init) =>
+  const fetcher = vi.fn<Fetch>((input, init) =>
     String(input).startsWith("/api/v1/dashboard")
-      ? Promise.resolve(jsonResponse(body))
+      ? override
+        ? override(input, init)
+        : Promise.resolve(jsonResponse(body))
       : fallback(input, init),
   );
-}
-async function customRange(start: string, end: string) {
-  await screen.findByLabelText("Start date");
-  fireEvent.change(screen.getByLabelText("Start date"), {
-    target: { value: start },
-  });
-  fireEvent.change(screen.getByLabelText("End date"), {
-    target: { value: end },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-}
-describe("Attribution Overview", () => {
-  it("shows date fields immediately and retains drafts until Apply or Cancel", async () => {
-    show();
-    const start = await screen.findByLabelText("Start date");
-    const end = screen.getByLabelText("End date");
-    expect(start).toHaveValue("2026-09-01");
-    expect(end).toHaveValue("2026-09-30");
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    fireEvent.change(start, { target: { value: "2026-08-01" } });
-    const review = await screen.findByRole("link", {
-      name: /Review 10 unmatched/,
-    });
-    fireEvent.blur(start, { relatedTarget: review });
-    expect(start).toHaveValue("2026-08-01");
-    expect(review).toHaveAttribute(
-      "href",
-      `/payment-issues?${query}&category=unmatched`,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(start).toHaveValue("2026-09-01");
-    expect(end).toHaveValue("2026-09-30");
-  });
-  it("renders the approved contract's metrics, source context, and read-only review link", async () => {
-    show(summaryFetcher(dashboardResponse()));
-    const meta = await screen.findByRole("region", {
-      name: "Meta Ad Performance",
-    });
-    const square = screen.getByRole("region", {
-      name: "Square Payment Coverage",
-    });
-    expect(within(meta).getByText(/Meta attributed/)).toHaveTextContent(
-      "Meta attributed $3.25 in revenue per $1 spent",
-    );
-    expect(within(meta).getByText("$2,400.00")).toBeVisible();
-    expect(within(meta).getByText("$7,800.00")).toBeVisible();
-    expect(within(square).getByText("85.95%")).toBeVisible();
-    expect(within(square).getByText("14.05% not sent")).toBeVisible();
-    expect(within(square).getByText("$7,950.00")).toBeVisible();
-    expect(within(square).getByText("$1,300.00")).toBeVisible();
-    expect(
-      within(square).getByText(/Completed payment value:/),
-    ).toHaveTextContent("$9,250.00 USD · Sent payments: 64");
-    expect(
-      screen.getByRole("link", { name: /Review 10 unmatched/ }),
-    ).toHaveAttribute("href", `/payment-issues?${query}&category=unmatched`);
-    expect(screen.queryByText(/Sending successfully/)).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Review delivery attention" }),
-    ).not.toBeInTheDocument();
-  });
-  it.each([
-    "stale",
-    "square-stale",
-    "partial-unavailable",
-    "square-unavailable",
-    "unavailable",
-  ] as const)("keeps independent source states for %s", async (scenario) => {
-    show(mockFetcher(scenario));
-    const meta = await screen.findByRole("region", {
-      name: "Meta Ad Performance",
-    });
-    const square = screen.getByRole("region", {
-      name: "Square Payment Coverage",
-    });
-    if (scenario === "stale") {
-      expect(within(meta).getByText("Stale reporting")).toBeVisible();
-      expect(within(square).getByText("Current sync")).toBeVisible();
-      expect(within(meta).getByText("$2,400.00")).toBeVisible();
-    }
-    if (scenario === "square-stale") {
-      expect(within(square).getByText("Stale sync")).toBeVisible();
-      expect(within(meta).getByText("Current reporting")).toBeVisible();
-    }
-    if (scenario === "partial-unavailable" || scenario === "unavailable") {
-      expect(
-        within(meta).getByText("Meta reporting is unavailable"),
-      ).toBeVisible();
-      expect(within(meta).queryByText("$0.00")).not.toBeInTheDocument();
-    }
-    if (scenario === "square-unavailable" || scenario === "unavailable") {
-      expect(
-        within(square).getByText(/Payment coverage is unavailable/),
-      ).toBeVisible();
-      expect(
-        within(square).queryByRole("link", { name: /Review .* unmatched/ }),
-      ).not.toBeInTheDocument();
-    }
-    if (scenario === "partial-unavailable")
-      expect(within(square).getByText("$7,950.00")).toBeVisible();
-    if (scenario === "square-unavailable")
-      expect(within(meta).getByText("$7,800.00")).toBeVisible();
-  });
-  it("shows zero spend with revenue without claiming a return", async () => {
-    show(mockFetcher("zero-spend"));
-    expect(
-      await screen.findByText("No ad spend in this date range"),
-    ).toBeVisible();
-    expect(screen.getByText("$7,800.00")).toBeVisible();
-    expect(screen.queryByText(/Meta attributed/)).not.toBeInTheDocument();
-  });
-  it("shows zero revenue with positive spend as a legitimate zero ROAS", async () => {
-    const body = dashboardResponse();
-    body.meta.attributed_revenue.amount_minor = 0;
-    body.meta.roas = 0;
-    show(summaryFetcher(body));
-    expect(await screen.findByText(/Meta attributed/)).toHaveTextContent(
-      "Meta attributed $0 in revenue per $1 spent",
-    );
-  });
-  it("explains no completed payments while preserving numeric zeros", async () => {
-    show(mockFetcher("empty"));
-    expect(await screen.findByText(/No completed payments/)).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: /Review 0 unmatched/ }),
-    ).toBeVisible();
-    expect(screen.getAllByText("$0.00").length).toBeGreaterThan(0);
-    expect(screen.queryByText("0% sent")).not.toBeInTheDocument();
-  });
-  it("uses currency minor-unit precision and keeps source currencies distinct", async () => {
-    const body = dashboardResponse();
-    body.meta.spend = { amount_minor: 2400, currency: "JPY" };
-    body.meta.attributed_revenue = { amount_minor: 7800, currency: "JPY" };
-    body.square.sent_payment_value = { amount_minor: 7950, currency: "KWD" };
-    show(summaryFetcher(body));
-    expect(await screen.findByText("¥2,400")).toBeVisible();
-    expect(screen.getByText("¥7,800")).toBeVisible();
-    expect(screen.getByText(/7\.950/)).toBeVisible();
-    expect(screen.getByText("JPY ad spend")).toBeVisible();
-    expect(screen.getByText("KWD sent to Meta")).toBeVisible();
-  });
-  it("does not compare incompatible Meta currencies on a shared chart", async () => {
-    const body = dashboardResponse();
-    body.meta.attributed_revenue.currency = "EUR";
-    show(summaryFetcher(body));
-    expect(
-      await screen.findByText(/Spend and revenue use different currencies/),
-    ).toBeVisible();
-    expect(screen.queryByText(/Meta attributed/)).not.toBeInTheDocument();
-  });
-  it("shows exactly one delivery-attention warning with the selected dates", async () => {
-    show(mockFetcher("delivery-attention"));
-    const link = await screen.findByRole("link", {
-      name: "Review delivery attention",
-    });
-    expect(
-      screen.getAllByText("3 payments need delivery attention."),
-    ).toHaveLength(1);
-    expect(link).toHaveAttribute(
-      "href",
-      `/payment-issues?${query}&category=delivery_attention`,
-    );
-  });
-  it.each([
-    ["2026-10-01T02:00:00Z", "2026-08-31", "2026-09-29"],
-    ["2026-03-09T05:30:00Z", "2026-02-06", "2026-03-07"],
-    ["2027-01-01T04:00:00Z", "2026-12-01", "2026-12-30"],
-  ])("defaults using account calendar days at %s", async (now, start, end) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(now));
-    const fallback = mockFetcher();
-    const pending = deferredResponse();
-    const fetcher = vi.fn<Fetch>((input, init) =>
-      String(input) === "/api/v1/connections"
-        ? pending.promise
-        : fallback(input, init),
-    );
-    show(fetcher, "");
-    await screen.findByText("Choosing reporting dates…");
-    expect(
-      fetcher.mock.calls.some(([path]) =>
-        String(path).startsWith("/api/v1/dashboard"),
-      ),
-    ).toBe(false);
-    await act(async () => pending.resolve(jsonResponse(connectedResponse())));
-    await screen.findByRole("region", { name: "Meta Ad Performance" });
-    expect(
-      fetcher.mock.calls.some(
-        ([path]) =>
-          String(path) ===
-          `/api/v1/dashboard?start_date=${start}&end_date=${end}`,
-      ),
-    ).toBe(true);
-  });
-  it.each(["failed", "missing"])(
-    "allows reporting when account timezone is %s",
-    async (mode) => {
-      const fallback = mockFetcher();
-      const body = connectedResponse();
-      const fetcher = vi.fn<Fetch>((input, init) =>
-        String(input) === "/api/v1/connections"
-          ? Promise.resolve(
-              mode === "failed"
-                ? errorResponse(503, "service_unavailable")
-                : jsonResponse({
-                    ...body,
-                    meta: { ...body.meta, ad_account: null },
-                  }),
-            )
-          : fallback(input, init),
-      );
-      show(fetcher, "");
-      expect(
-        await screen.findByRole("region", { name: "Meta Ad Performance" }),
-      ).toBeVisible();
-      expect(
-        new URLSearchParams(window.location.search).get("start_date"),
-      ).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    },
+  const session = testSession();
+  render(
+    <App fetcher={fetcher} session={session} signIn={<p>Sign in now</p>} />,
   );
-  it("cancels edits and applies a custom range only after validation", async () => {
-    const fetcher = vi.fn<Fetch>(mockFetcher());
-    show(fetcher);
-    await screen.findByRole("region", { name: "Meta Ad Performance" });
-    const dashboardCalls = () =>
-      fetcher.mock.calls.filter(([path]) =>
-        String(path).startsWith("/api/v1/dashboard"),
-      );
-    fireEvent.change(screen.getByLabelText("Start date"), {
-      target: { value: "2026-09-10" },
+  return { fetcher, session };
+}
+describe("Uploaded lead results", () => {
+  it("shows exactly the two answers and preserves server default dates", async () => {
+    const { fetcher } = show();
+    expect(await screen.findByText("$300.00")).toBeInTheDocument();
+    expect(screen.getByText("25% converted so far")).toBeInTheDocument();
+    expect(
+      screen.getByText("2 unverified form submissions"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/ROAS|Sent to Meta|Delivery attention/),
+    ).not.toBeInTheDocument();
+    expect(
+      fetcher.mock.calls.some(([url]) => url === "/api/v1/dashboard"),
+    ).toBe(true);
+    expect(window.location.search).toBe("");
+  });
+  it("distinguishes legitimate zero from unavailable spend", async () => {
+    const body = dashboardResponse();
+    show({
+      ...body,
+      leads: {
+        ...body.leads,
+        verified_count: 0,
+        converted_count: 0,
+        conversion_rate: null,
+        unverified_submission_count: 0,
+      },
+      spend: { status: "unavailable", reason: "not_uploaded", money: null },
+      revenue: { ...body.revenue, money: { amount_minor: 0, currency: "USD" } },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(dashboardCalls()).toHaveLength(1);
-    await customRange("2026-09-20", "2026-09-10");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter valid dates");
-    expect(dashboardCalls()).toHaveLength(1);
-    fireEvent.change(screen.getByLabelText("End date"), {
-      target: { value: "2026-09-25" },
+    expect(await screen.findByText("$0.00")).toBeInTheDocument();
+    expect(screen.getByText("— converted so far")).toBeInTheDocument();
+    expect(screen.getByText("Not uploaded yet.")).toBeInTheDocument();
+  });
+  it("retains stale values and shows currency availability independently", async () => {
+    const body = dashboardResponse();
+    show({
+      ...body,
+      leads: {
+        ...body.leads,
+        status: "stale",
+        reason: "square_refresh_failed",
+      },
+      revenue: { status: "unavailable", reason: "mixed_currency", money: null },
+    });
+    expect(await screen.findByText("25% converted so far")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Stale · Payment refresh failed/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Matched payments contain different currencies/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("$100.00")).toBeInTheDocument();
+  });
+  it("applies explicit dates and carries dates into Data navigation", async () => {
+    const { fetcher } = show();
+    await screen.findByText("$300.00");
+    fireEvent.change(screen.getByLabelText("Start date"), {
+      target: { value: "2026-08-01" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    await screen.findByRole("region", { name: "Meta Ad Performance" });
-    expect(dashboardCalls()).toHaveLength(2);
-    expect(
-      screen.getByRole("link", { name: /Review 10 unmatched/ }),
-    ).toHaveAttribute(
-      "href",
-      "/payment-issues?start_date=2026-09-20&end_date=2026-09-25&category=unmatched",
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([url]) =>
+          String(url).includes("start_date=2026-08-01"),
+        ),
+      ).toBe(true),
     );
+    fireEvent.click(
+      within(screen.getByRole("navigation")).getByRole("link", {
+        name: "Data",
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Data", level: 1 }),
+    ).toBeInTheDocument();
+    expect(window.location.search).toContain("start_date=2026-08-01");
   });
-  it.each([
-    "start_date=2026-02-30&end_date=2026-03-01",
-    "start_date=2026-09-01",
-    "start_date=2026-09-30&end_date=2026-09-01",
-  ])("does not send invalid URL dates %s", async (search) => {
-    const fetcher = vi.fn<Fetch>(mockFetcher());
-    show(fetcher, search);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "URL contains invalid dates",
+  it("does not silently fix invalid explicit date ranges", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?start_date=2026-02-30&end_date=2026-03-01",
     );
+    const { fetcher } = show();
+    await screen.findByText(/URL contains invalid dates/);
     expect(
-      fetcher.mock.calls.some(([path]) =>
-        String(path).startsWith("/api/v1/dashboard"),
+      fetcher.mock.calls.some(([url]) =>
+        String(url).startsWith("/api/v1/dashboard"),
       ),
     ).toBe(false);
   });
-  it("shows an actionable backend date error", async () => {
-    const fallback = mockFetcher();
-    show((input, init) =>
-      String(input).startsWith("/api/v1/dashboard")
-        ? Promise.resolve(errorResponse(400, "invalid_date_range"))
-        : fallback(input, init),
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Choose a valid start and end date",
-    );
-    expect(screen.getByLabelText("Start date")).toBeEnabled();
-  });
-  it.each([false, true])(
-    "ignores an obsolete dashboard response (401=%s)",
-    async (unauthorized) => {
-      const pending = deferredResponse();
-      const fallback = mockFetcher();
-      const fetcher = vi.fn<Fetch>((input, init) =>
-        String(input) === `/api/v1/dashboard?${query}`
-          ? pending.promise
-          : fallback(input, init),
-      );
-      const session = show(fetcher);
-      await screen.findByText("Loading dashboard…");
-      await customRange("2026-09-10", "2026-09-20");
-      await screen.findByRole("region", { name: "Meta Ad Performance" });
-      await act(async () =>
-        pending.resolve(
-          unauthorized
-            ? errorResponse(401, "unauthenticated")
-            : jsonResponse(dashboardResponse()),
-        ),
-      );
-      expect(session.signOut).not.toHaveBeenCalled();
-      expect(screen.queryByText("$2,400.00")).not.toBeInTheDocument();
-      expect(screen.getByText(/Inclusive dates:/)).toHaveTextContent(
-        "2026-09-10 – 2026-09-20",
-      );
-    },
-  );
-  it("hides previous metrics during a changed range and retries HTTP failures", async () => {
-    const pending = deferredResponse();
-    const fallback = mockFetcher();
-    let fail = true;
-    const fetcher: Fetch = (input, init) =>
-      String(input).startsWith("/api/v1/dashboard") &&
-      !String(input).includes(query)
-        ? fail
-          ? pending.promise
-          : fallback(input, init)
-        : fallback(input, init);
-    show(fetcher);
-    await screen.findByText("$2,400.00");
-    await customRange("2026-09-10", "2026-09-20");
-    expect(screen.getByText("Loading dashboard…")).toBeVisible();
-    expect(screen.queryByText("$2,400.00")).not.toBeInTheDocument();
-    await act(async () =>
-      pending.resolve(errorResponse(503, "service_unavailable")),
-    );
-    fail = false;
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Retry dashboard" }),
+  it("shows gap unavailability without truncating an explicit range", async () => {
+    const body = dashboardResponse();
+    show({
+      ...body,
+      actual_date_range: null,
+      leads: {
+        status: "unavailable",
+        reason: "outside_uploaded_periods",
+        verified_count: null,
+        converted_count: null,
+        conversion_rate: null,
+        unverified_submission_count: null,
+        unverified_reasons: {},
+      },
+    });
+    await screen.findByText(
+      "The selected dates are not fully covered by your uploads.",
     );
     expect(
-      await screen.findByRole("region", { name: "Meta Ad Performance" }),
-    ).toBeVisible();
+      screen.getByText("No covered reporting period is available yet."),
+    ).toBeInTheDocument();
+  });
+  it("retries a failed report read", async () => {
+    let count = 0;
+    show(null, async () =>
+      ++count === 1
+        ? errorResponse(503, "service_unavailable")
+        : jsonResponse(dashboardResponse()),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("$300.00")).toBeInTheDocument();
+  });
+  it("aborts requests when navigating away", async () => {
+    const delayed = deferredResponse();
+    let signal: AbortSignal | undefined;
+    show(null, (_url, init) => {
+      signal = init?.signal as AbortSignal;
+      return delayed.promise;
+    });
+    await waitFor(() => expect(signal).toBeDefined());
+    fireEvent.click(screen.getByRole("link", { name: "Data" }));
+    await screen.findByRole("heading", { name: "Data", level: 1 });
+    expect(signal?.aborted).toBe(true);
+  });
+  it("does not cancel a slow refresh to start the next polling request", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const waiting = deferredResponse();
+    let calls = 0;
+    let activeSignal: AbortSignal | undefined;
+    const body = dashboardResponse();
+    show(null, (_input, init) => {
+      calls++;
+      if (calls === 1)
+        return Promise.resolve(
+          jsonResponse({
+            ...body,
+            leads: { ...body.leads, status: "stale", reason: "processing" },
+          }),
+        );
+      activeSignal = init?.signal as AbortSignal;
+      return waiting.promise;
+    });
+    await screen.findByText("$300.00");
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    await waitFor(() => expect(calls).toBe(2));
+    await act(async () => {
+      vi.advanceTimersByTime(15000);
+    });
+    expect(calls).toBe(2);
+    expect(activeSignal?.aborted).toBe(false);
+    await act(async () => {
+      waiting.resolve(jsonResponse(body));
+    });
+  });
+  it("handles report authorization failure", async () => {
+    show(null, async () => errorResponse(401, "unauthenticated"));
+    expect(await screen.findByText("Sign in now")).toBeInTheDocument();
   });
 });

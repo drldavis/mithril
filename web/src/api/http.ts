@@ -1,5 +1,10 @@
 import { Effect, Schema } from "effect";
 import {
+  PreviewChanged,
+  PreviewExpired,
+  IdempotencyConflict,
+  UploadTooLarge,
+  UnsupportedMediaType,
   AssetUnavailable,
   ConnectionNotReady,
   Forbidden,
@@ -24,6 +29,9 @@ interface JsonRequest<A, I> {
   readonly schema: Schema.Schema<A, I>;
   readonly method?: "POST" | "PUT";
   readonly body?: unknown;
+  readonly form?: FormData;
+  readonly headers?: Record<string, string>;
+  readonly successStatus?: 200 | 202;
   readonly signal?: AbortSignal;
 }
 
@@ -33,14 +41,18 @@ export function requestJson<A, I>(
 ): Effect.Effect<A, ApiFailure> {
   return Effect.gen(function* () {
     const headers: Record<string, string> = {
+      ...request.headers,
       Authorization: `Bearer ${request.token}`,
     };
     const init: RequestInit = { headers };
     if (request.signal) init.signal = request.signal;
     if (request.method) {
       init.method = request.method;
-      headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(request.body);
+      if (request.form) init.body = request.form;
+      else {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(request.body);
+      }
     }
     const response = yield* Effect.tryPromise({
       try: () => fetcher(request.path, init),
@@ -50,7 +62,7 @@ export function requestJson<A, I>(
       try: () => response.json() as Promise<unknown>,
       catch: () => new UnexpectedResponse(),
     });
-    if (response.status === 200) {
+    if (response.status === (request.successStatus ?? 200)) {
       return yield* Schema.decodeUnknown(request.schema)(body).pipe(
         Effect.mapError(() => new UnexpectedResponse()),
       );
@@ -66,6 +78,16 @@ export function requestJson<A, I>(
 
 function responseFailure(status: number, code: string): ApiFailure {
   switch (`${status}:${code}`) {
+    case "409:preview_changed":
+      return new PreviewChanged();
+    case "410:preview_expired":
+      return new PreviewExpired();
+    case "409:idempotency_conflict":
+      return new IdempotencyConflict();
+    case "413:upload_too_large":
+      return new UploadTooLarge();
+    case "415:unsupported_media_type":
+      return new UnsupportedMediaType();
     case "401:unauthenticated":
       return new Unauthenticated();
     case "403:forbidden":
