@@ -18,7 +18,17 @@ if (publishableKey === undefined || publishableKey.trim() === "") {
 
 createRoot(root).render(
   <StrictMode>
-    <ClerkProvider publishableKey={publishableKey}>
+    <ClerkProvider
+      publishableKey={publishableKey}
+      localization={{
+        signIn: {
+          start: {
+            title: "Sign in to Flywheel",
+            subtitle: "Welcome back! Please sign in to continue.",
+          },
+        },
+      }}
+    >
       <ClerkApplication />
     </ClerkProvider>
   </StrictMode>,

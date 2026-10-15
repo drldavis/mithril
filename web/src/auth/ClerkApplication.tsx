@@ -4,5 +4,16 @@ import { useClerkSession } from "./ClerkSession";
 
 export function ClerkApplication() {
   const session = useClerkSession();
-  return <App session={session} signIn={<SignIn />} />;
+  return (
+    <App
+      session={session}
+      signIn={
+        <SignIn
+          routing="hash"
+          forceRedirectUrl="/"
+          signUpForceRedirectUrl="/"
+        />
+      }
+    />
+  );
 }
