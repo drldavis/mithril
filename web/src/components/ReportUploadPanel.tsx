@@ -337,7 +337,7 @@ export function ReportUploadPanel({
             {kind === "leads"
               ? "Square matching may still be processing. Your last completed results stay available."
               : "Ad spend is ready for the uploaded dates."}{" "}
-            <a href="/" onClick={followAppLink}>
+            <a href="/app" onClick={followAppLink}>
               View results
             </a>
           </p>

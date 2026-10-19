@@ -10,8 +10,8 @@ export function ClerkApplication() {
       signIn={
         <SignIn
           routing="hash"
-          forceRedirectUrl="/"
-          signUpForceRedirectUrl="/"
+          forceRedirectUrl="/app"
+          signUpForceRedirectUrl="/app"
         />
       }
     />

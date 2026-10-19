@@ -16,6 +16,27 @@ Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 The Vite server runs at `http://localhost:5173` and proxies `/api` and `/health` to Go on port 8080.
 The Go executables and Vite load `.env.local` directly for local development. Existing process environment variables take precedence over values in that file. Docker Compose receives the same file explicitly through its Make targets.
 
+## Public homepage
+
+The public `/` route shows the static Flywheel landing page without loading Clerk or requesting protected data. The existing Overview is at `/app`; Connections and payment review retain their existing routes. The signup form posts to the public `POST /api/v1/waitlist` endpoint. Valid emails are trimmed, lowercased, and saved once in `waitlist_signups`, with the original signup timestamp preserved for duplicates. Apply migration `000009_waitlist` before deploying this version.
+
+View signups directly in PostgreSQL:
+
+```sql
+SELECT email, created_at FROM waitlist_signups ORDER BY created_at DESC;
+```
+
+The landing palette uses the `landing-*` Tailwind theme tokens in `web/src/styles.css`, independently of the app's dark theme.
+
+## Frontend styling
+
+The frontend uses Tailwind CSS through the Vite plugin. Component layouts and states use utility classes in JSX; `web/src/styles.css` contains the shared `@theme` palette, base element defaults, and responsive variants. Use named color utilities such as `bg-canvas`, `text-accent`, and `border-line` instead of adding hex values to components.
+
+The dark palette includes cyan `accent` (`#4dc1cf`), pale green `positive` (`#dff2c8`) for status highlights and focus outlines, and coral `coverage-missing` (`#ff675b`) with `coverage-missing-text` (`#ff857b`) for unsent payment coverage. Error, warning, and information notices each have separate surface and border tokens. All colors, including hover states and the plum-tinted surfaces, are defined in the theme block.
+
+The `mobile` and `tablet` variants preserve the existing 640px and 1100px boundaries. The `dashboard`, `dashboard-compact`, and `dashboard-short` variants apply within `data-dashboard` at widths of at least 1000px, with the latter two adjusting layouts at heights of at most 960px and 800px. The date control uses `data-date-control` to share the heading row while other dashboard content spans both columns.
+
+## Frontend development with HTTP mocks
 ## Reporting and frontend development
 
 The backend implements the Data upload workflow, source/import status, and

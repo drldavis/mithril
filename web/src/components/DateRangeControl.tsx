@@ -16,9 +16,12 @@ export function DateRangeControl({
     setError(false);
   };
   return (
-    <div className="date-control">
+    <div
+      data-date-control=""
+      className="mt-[-4.3rem] mb-6 ml-auto w-fit max-w-full tablet:mt-0 tablet:ml-0 tablet:w-full dashboard:m-0 dashboard:w-auto dashboard:justify-self-end"
+    >
       <form
-        className="date-editor"
+        className="flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface-raised px-4 py-[0.65rem] mobile:items-stretch dashboard-short:py-2"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -31,9 +34,10 @@ export function DateRangeControl({
           onApply(next);
         }}
       >
-        <label>
+        <label className="grid min-w-0 gap-[0.4rem] mobile:w-full dashboard-short:gap-1">
           Start date
           <input
+            className="w-full min-w-0 bg-surface-inset text-foreground dashboard-short:py-[0.55rem]"
             type="date"
             value={start}
             aria-invalid={error}
@@ -41,9 +45,10 @@ export function DateRangeControl({
             onChange={(event) => setStart(event.target.value)}
           />
         </label>
-        <label>
+        <label className="grid min-w-0 gap-[0.4rem] mobile:w-full dashboard-short:gap-1">
           End date
           <input
+            className="w-full min-w-0 bg-surface-inset text-foreground dashboard-short:py-[0.55rem]"
             type="date"
             value={end}
             aria-invalid={error}
@@ -51,18 +56,24 @@ export function DateRangeControl({
             onChange={(event) => setEnd(event.target.value)}
           />
         </label>
-        <button type="submit">Apply</button>
+        <button className="dashboard-short:py-[0.55rem]" type="submit">
+          Apply
+        </button>
         {range && (
           <button
             type="button"
-            className="quiet-button"
+            className="border-line bg-transparent text-quiet [&:hover:not(:disabled):not([aria-disabled=true])]:bg-surface-hover dashboard-short:py-[0.55rem]"
             onClick={cancelEditing}
           >
             Cancel
           </button>
         )}
         {error && (
-          <p id="date-error" role="alert">
+          <p
+            className="m-0 w-full text-error-text"
+            id="date-error"
+            role="alert"
+          >
             Enter valid dates with the end on or after the start.
           </p>
         )}

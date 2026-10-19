@@ -218,7 +218,7 @@ function StatusPanel({
   readonly message: string;
 }) {
   return (
-    <main className="app-shell status-panel">
+    <main className="mx-auto mt-[15vh] w-[min(42rem,calc(100%-2rem))] rounded-2xl border border-line bg-surface p-[clamp(1.5rem,5vw,3rem)] text-center">
       <p>{message}</p>
       {children}
     </main>

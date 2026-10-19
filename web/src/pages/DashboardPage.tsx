@@ -88,10 +88,10 @@ export function DashboardPage({
       <DateRangeControl
         key={selected ? `${selected.start_date}/${selected.end_date}` : "unset"}
         range={selected}
-        onApply={(next) => navigate(`/?${rangeQuery(next)}`)}
+        onApply={(next) => navigate(`/app?${rangeQuery(next)}`)}
       />
       <p>
-        <a href="/" onClick={followAppLink}>
+        <a href="/app" onClick={followAppLink}>
           Last three completed months
         </a>{" "}
         ·{" "}

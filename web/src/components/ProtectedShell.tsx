@@ -30,7 +30,7 @@ export function ProtectedShell({
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [location]);
   const isData = url.pathname === "/data" || url.pathname === "/connections";
-  const isOverview = url.pathname === "/";
+  const isOverview = url.pathname === "/app";
   const query = new URLSearchParams();
   for (const name of ["start_date", "end_date"]) {
     const value = url.searchParams.get(name);
@@ -47,7 +47,7 @@ export function ProtectedShell({
         </div>
         <nav aria-label="Main navigation">
           <a
-            href={`/${suffix}`}
+            href={`/app${suffix}`}
             onClick={followAppLink}
             aria-current={isOverview ? "page" : undefined}
           >
@@ -91,7 +91,7 @@ export function ProtectedShell({
             invalid={parsed.status === "invalid"}
           />
         ) : (
-          <a href="/" onClick={followAppLink}>
+          <a href="/app" onClick={followAppLink}>
             Return to Overview
           </a>
         )}

@@ -17,7 +17,7 @@ import {
   testSession,
 } from "../test/http";
 afterEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/app");
   vi.useRealTimers();
 });
 describe("Data page", () => {
@@ -57,7 +57,7 @@ describe("Data page", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
       "href",
-      "/?start_date=2026-09-01&end_date=2026-09-30",
+      "/app?start_date=2026-09-01&end_date=2026-09-30",
     );
     expect(
       screen.queryByLabelText("Ad account timezone"),

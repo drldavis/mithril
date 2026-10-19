@@ -31,7 +31,10 @@ export function RequestError({
 }) {
   if (error === null) return null;
   return (
-    <div className="notice error-notice" role="alert">
+    <div
+      className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-error-border bg-error-surface"
+      role="alert"
+    >
       <p>{messages[error._tag]}</p>
       {onRetry && (
         <button type="button" onClick={onRetry}>

@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import type { Fetch } from "../api/http";
 import {
@@ -17,8 +17,9 @@ import {
   mockFetcher,
   testSession,
 } from "../test/http";
+beforeEach(() => window.history.replaceState(null, "", "/app"));
 afterEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/app");
   vi.useRealTimers();
 });
 function show(body: unknown = dashboardResponse(), override?: Fetch) {
@@ -118,7 +119,7 @@ describe("Uploaded lead results", () => {
     window.history.replaceState(
       null,
       "",
-      "/?start_date=2026-02-30&end_date=2026-03-01",
+      "/app?start_date=2026-02-30&end_date=2026-03-01",
     );
     const { fetcher } = show();
     await screen.findByText(/URL contains invalid dates/);
@@ -155,7 +156,7 @@ describe("Uploaded lead results", () => {
     window.history.replaceState(
       null,
       "",
-      "/?start_date=2026-09-01&end_date=2026-09-30",
+      "/app?start_date=2026-09-01&end_date=2026-09-30",
     );
     const complete = dashboardResponse();
     let published = false;
