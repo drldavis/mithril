@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-15T18:00:00Z"));
 });
 afterEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/app");
   vi.useRealTimers();
 });
 function show(
@@ -46,7 +46,7 @@ function show(
 describe("Read-only payment review", () => {
   it("follows unmatched review with dates/timezone and restores link focus on return", async () => {
     const fetcher = vi.fn<Fetch>(mockFetcher());
-    show(fetcher, `/?${range}`);
+    show(fetcher, `/app?${range}`);
     fireEvent.click(
       await screen.findByRole("link", { name: /Review 10 unmatched/ }),
     );
@@ -75,7 +75,7 @@ describe("Read-only payment review", () => {
     expect(window.location.search).toBe(`?${range}`);
   });
   it("follows delivery attention and shows only safe reasons and amounts", async () => {
-    show(mockFetcher("delivery-attention"), `/?${range}`);
+    show(mockFetcher("delivery-attention"), `/app?${range}`);
     fireEvent.click(
       await screen.findByRole("link", { name: "Review delivery attention" }),
     );
@@ -255,7 +255,7 @@ describe("Read-only payment review", () => {
     expect(screen.getByText("Delivery failed")).toBeVisible();
   });
   it("handles browser back and forward with range and page-heading focus", async () => {
-    show(mockFetcher(), `/?${range}`);
+    show(mockFetcher(), `/app?${range}`);
     fireEvent.click(
       await screen.findByRole("link", { name: /Review 10 unmatched/ }),
     );

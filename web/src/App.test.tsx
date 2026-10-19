@@ -12,7 +12,8 @@ import type { ClerkSession } from "./auth/ClerkSession";
 
 import { mockFetcher } from "./test/http";
 const reportingFallback = mockFetcher();
-afterEach(() => window.history.replaceState(null, "", "/"));
+beforeEach(() => window.history.replaceState(null, "", "/app"));
+afterEach(() => window.history.replaceState(null, "", "/app"));
 
 describe("App", () => {
   it("shows a stable loading state while Clerk loads", () => {

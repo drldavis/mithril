@@ -20,7 +20,7 @@ import {
 import type { ClerkSession } from "../auth/ClerkSession";
 
 afterEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/app");
 });
 
 function renderConnections(

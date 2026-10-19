@@ -72,7 +72,7 @@ func Serve(ctx context.Context, applicationConfig config.Serve, logger *slog.Log
 		CloseDatabase:       pool.Close,
 		DatabaseHealth:      pool,
 		ProtectedRoutes:     routes,
-		PublicRoutes:        httpapi.PublicRoutes{Square: squareHandler},
+		PublicRoutes:        httpapi.PublicRoutes{Square: squareHandler, Waitlist: handler.NewWaitlist(store.New(pool))},
 		BackgroundLoops:     loops,
 		ProviderCredentials: providerCredentials,
 	})

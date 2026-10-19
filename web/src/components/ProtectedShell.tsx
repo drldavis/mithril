@@ -40,7 +40,7 @@ export function ProtectedShell({
   }, [location]);
   let pageTitle = "Page not found";
   if (url.pathname === "/connections") pageTitle = "Connections";
-  if (url.pathname === "/") pageTitle = "Overview";
+  if (url.pathname === "/app") pageTitle = "Overview";
   if (url.pathname === "/payment-issues")
     pageTitle =
       url.searchParams.get("category") === "delivery_attention"
@@ -54,7 +54,7 @@ export function ProtectedShell({
   const navigationQuery = range.size ? `?${range}` : "";
   let pageContent = (
     <p>
-      <a href="/" onClick={followAppLink}>
+      <a href="/app" onClick={followAppLink}>
         Return to Overview
       </a>
     </p>
@@ -69,7 +69,7 @@ export function ProtectedShell({
         authorizeNavigation={authorizeNavigation}
       />
     );
-  } else if (url.pathname === "/" || url.pathname === "/payment-issues") {
+  } else if (url.pathname === "/app" || url.pathname === "/payment-issues") {
     pageContent = (
       <ReportingContent
         key={location}
@@ -84,41 +84,53 @@ export function ProtectedShell({
 
   return (
     <div
-      className={
-        url.pathname === "/" ? "workspace dashboard-workspace" : "workspace"
-      }
+      data-dashboard={url.pathname === "/app" ? "" : undefined}
+      className="mx-auto w-[min(77rem,calc(100%-3rem))] pb-16 mobile:w-[calc(100%-2rem)] dashboard:pb-4 dashboard-compact:pb-2 dashboard-short:pb-1"
     >
-      <header className="site-header">
+      <header className="mb-6 flex items-center justify-between gap-6 border-b border-line py-8 mobile:flex-col mobile:items-start mobile:py-5 dashboard:mb-3 dashboard:py-[clamp(0.65rem,1.5vh,1.25rem)] dashboard-compact:py-[0.4rem] dashboard-short:mb-2">
         <div>
-          <p className="eyebrow">Pineapple Attribution</p>
-          <h2 className="tenant-name">{tenantName}</h2>
+          <p className="mb-[0.4rem] text-[0.75rem] font-bold tracking-[0.13em] text-accent uppercase">
+            Pineapple Attribution
+          </p>
+          <h2 className="m-0 text-[1rem] font-medium tracking-normal text-muted">
+            {tenantName}
+          </h2>
         </div>
-        <nav aria-label="Main navigation">
+        <nav
+          className="flex flex-wrap items-center gap-5 mobile:gap-4"
+          aria-label="Main navigation"
+        >
           <a
-            href={`/${navigationQuery}`}
+            href={`/app${navigationQuery}`}
             onClick={followAppLink}
-            aria-current={url.pathname === "/" ? "page" : undefined}
+            className="text-[0.95rem] text-muted no-underline hover:text-link-hover aria-[current=page]:text-white aria-[current=page]:underline aria-[current=page]:decoration-accent aria-[current=page]:underline-offset-[0.6rem]"
+            aria-current={url.pathname === "/app" ? "page" : undefined}
           >
             Overview
           </a>
           <a
             href={`/connections${navigationQuery}`}
             onClick={followAppLink}
+            className="text-[0.95rem] text-muted no-underline hover:text-link-hover aria-[current=page]:text-white aria-[current=page]:underline aria-[current=page]:decoration-accent aria-[current=page]:underline-offset-[0.6rem]"
             aria-current={url.pathname === "/connections" ? "page" : undefined}
           >
             Connections
           </a>
           <button
             type="button"
-            className="quiet-button"
+            className="border-line bg-transparent text-quiet [&:hover:not(:disabled):not([aria-disabled=true])]:bg-surface-hover"
             onClick={() => void onSignOut()}
           >
             Sign out
           </button>
         </nav>
       </header>
-      <main>
-        <h1 ref={heading} tabIndex={-1} className="page-heading">
+      <main className="dashboard:grid dashboard:grid-cols-[auto_minmax(0,1fr)] dashboard:items-center dashboard:gap-x-4 dashboard:gap-y-3 dashboard-compact:gap-y-2 dashboard:[&>:not(h1,[data-date-control])]:col-span-full">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="mb-6 focus:outline-none dashboard:m-0 dashboard:text-[2rem]"
+        >
           {pageTitle}
         </h1>
         {pageContent}
@@ -172,17 +184,23 @@ function ReportingContent({
   };
   const range = parsed.status === "valid" ? parsed.range : null;
   let content = (
-    <p role="alert" className="notice error-notice">
+    <p
+      role="alert"
+      className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-error-border bg-error-surface"
+    >
       Choose an unmatched or delivery-attention review from Overview.
     </p>
   );
   if (range === null) {
     content = (
-      <p role="alert" className="notice error-notice">
+      <p
+        role="alert"
+        className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-error-border bg-error-surface"
+      >
         The URL contains invalid dates. Choose a valid range above.
       </p>
     );
-  } else if (path === "/") {
+  } else if (path === "/app") {
     content = (
       <DashboardPage api={dashboardApi} access={access} range={range} />
     );

@@ -81,8 +81,8 @@ export function PaymentIssuesPage({
   return (
     <>
       <a
-        className="back-link"
-        href={`/?${rangeQuery(range)}`}
+        className="mb-[1.2rem] inline-block"
+        href={`/app?${rangeQuery(range)}`}
         onClick={(event) =>
           followAppLink(event, { returnFocus: `review-${category}` })
         }
@@ -92,15 +92,18 @@ export function PaymentIssuesPage({
       {contextPending ? (
         <p role="status">Loading reporting timezone…</p>
       ) : (
-        <p className="report-context">
+        <p className="mt-0 mb-[0.4rem] text-[0.875rem] text-muted dashboard:m-0 dashboard-compact:leading-[1.2]">
           Payment completion time ·{" "}
           {timezone ?? "UTC (reporting timezone unavailable)"}
         </p>
       )}
       {context.error && (
-        <p className="notice">
+        <p className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-info-border bg-info-surface">
           Reporting context could not be loaded. Dates below are labeled UTC.{" "}
-          <button className="quiet-button" onClick={readContext}>
+          <button
+            className="border-line bg-transparent text-quiet [&:hover:not(:disabled):not([aria-disabled=true])]:bg-surface-hover"
+            onClick={readContext}
+          >
             Retry reporting context
           </button>
         </p>
@@ -116,7 +119,7 @@ export function PaymentIssuesPage({
         </p>
       )}
       {!busy && !request.error && rows.length === 0 && (
-        <p className="notice">
+        <p className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-info-border bg-info-surface">
           {category === "unmatched"
             ? "No unmatched payments"
             : "No payments need delivery attention"}{" "}
@@ -124,30 +127,59 @@ export function PaymentIssuesPage({
         </p>
       )}
       {!contextPending && rows.length > 0 && (
-        <div className="card payment-list">
-          <table>
+        <div className="rounded-2xl border border-line bg-[linear-gradient(115deg,var(--color-surface-raised),var(--color-surface-inset))] p-[clamp(1.25rem,4vw,2.4rem)] mt-4 mobile:p-4">
+          <table className="w-full border-collapse text-left mobile:block">
             <caption className="sr-only">
               {category === "unmatched"
                 ? "Unmatched payments"
                 : "Payments needing delivery attention"}
             </caption>
-            <thead>
-              <tr>
-                <th scope="col">Completed</th>
-                <th scope="col">Amount</th>
-                <th scope="col">Reason</th>
+            <thead className="mobile:sr-only">
+              <tr className="mobile:block mobile:w-full mobile:border-b mobile:border-line mobile:py-2 mobile:last:border-0 [&:last-child_td]:border-b-0">
+                <th
+                  className="border-b border-line px-3 py-4 font-medium text-muted wrap-anywhere"
+                  scope="col"
+                >
+                  Completed
+                </th>
+                <th
+                  className="border-b border-line px-3 py-4 font-medium text-muted wrap-anywhere"
+                  scope="col"
+                >
+                  Amount
+                </th>
+                <th
+                  className="border-b border-line px-3 py-4 font-medium text-muted wrap-anywhere"
+                  scope="col"
+                >
+                  Reason
+                </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="mobile:block mobile:w-full">
               {rows.map((row) => (
-                <tr key={row.id}>
-                  <td data-label="Completed">
+                <tr
+                  className="mobile:block mobile:w-full mobile:border-b mobile:border-line mobile:py-2 mobile:last:border-0 [&:last-child_td]:border-b-0"
+                  key={row.id}
+                >
+                  <td
+                    className="border-b border-line px-3 py-4 wrap-anywhere mobile:block mobile:w-full mobile:border-0 mobile:px-0 mobile:py-2 mobile:before:mb-1 mobile:before:block mobile:before:text-[0.875rem] mobile:before:text-muted mobile:before:content-[attr(data-label)]"
+                    data-label="Completed"
+                  >
                     {formatTimestamp(row.completed_at, timezone ?? "UTC")}
                   </td>
-                  <td data-label="Amount">
+                  <td
+                    className="border-b border-line px-3 py-4 wrap-anywhere mobile:block mobile:w-full mobile:border-0 mobile:px-0 mobile:py-2 mobile:before:mb-1 mobile:before:block mobile:before:text-[0.875rem] mobile:before:text-muted mobile:before:content-[attr(data-label)]"
+                    data-label="Amount"
+                  >
                     {formatMoney(row.amount)} {row.amount.currency}
                   </td>
-                  <td data-label="Reason">{reasons[row.reason]}</td>
+                  <td
+                    className="border-b border-line px-3 py-4 wrap-anywhere mobile:block mobile:w-full mobile:border-0 mobile:px-0 mobile:py-2 mobile:before:mb-1 mobile:before:block mobile:before:text-[0.875rem] mobile:before:text-muted mobile:before:content-[attr(data-label)]"
+                    data-label="Reason"
+                  >
+                    {reasons[row.reason]}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -155,7 +187,7 @@ export function PaymentIssuesPage({
         </div>
       )}
       {rows.length > 0 && (
-        <div className="pagination">
+        <div className="mt-6 flex items-center justify-between gap-4 [&_p]:m-0">
           <p role="status">{rows.length} payments shown</p>
           <button
             type="button"

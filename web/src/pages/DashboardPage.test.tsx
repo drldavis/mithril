@@ -17,11 +17,11 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-15T18:00:00Z"));
 });
 afterEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/app");
   vi.useRealTimers();
 });
 function show(fetcher: Fetch = mockFetcher(), search = query) {
-  window.history.replaceState(null, "", `/${search ? `?${search}` : ""}`);
+  window.history.replaceState(null, "", `/app${search ? `?${search}` : ""}`);
   const session = testSession();
   render(
     <App fetcher={fetcher} session={session} signIn={<p>Clerk sign in</p>} />,

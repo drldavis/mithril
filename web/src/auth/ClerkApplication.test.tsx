@@ -23,6 +23,7 @@ describe("ClerkApplication", () => {
   const fetcher = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app");
     clerk.useAuth.mockReturnValue({
       getToken,
       isLoaded: true,
@@ -37,7 +38,7 @@ describe("ClerkApplication", () => {
   });
 
   afterEach(() => {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/app");
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });

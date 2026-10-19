@@ -71,12 +71,18 @@ export function ConnectionsPage({
   return (
     <>
       {resultMessage && (
-        <p className="notice" role="status">
+        <p
+          className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-info-border bg-info-surface"
+          role="status"
+        >
           {resultMessage}
         </p>
       )}
       {selectionSaved && (
-        <p className="notice" role="status">
+        <p
+          className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-info-border bg-info-surface"
+          role="status"
+        >
           Meta selection saved.
         </p>
       )}
@@ -89,15 +95,18 @@ export function ConnectionsPage({
         retryLabel="Retry connections"
       />
       {data && meta && (
-        <div className="connection-list">
-          <section className="card" aria-labelledby="square-heading">
-            <div className="card-heading">
+        <div className="grid gap-[1.3rem]">
+          <section
+            className="rounded-2xl border border-line bg-[linear-gradient(115deg,var(--color-surface-raised),var(--color-surface-inset))] p-[clamp(1.25rem,4vw,2.4rem)]"
+            aria-labelledby="square-heading"
+          >
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 mobile:items-start dashboard:mb-2 dashboard-compact:mb-[0.35rem] [&_h2]:m-0 dashboard:[&_h2]:text-[clamp(1.15rem,2.4vh,1.6rem)]">
               <h2 id="square-heading">Square</h2>
-              <span className="status-badge">
+              <span className="rounded-[2rem] border border-positive-border bg-positive-surface px-[0.8rem] py-[0.35rem] text-[0.875rem] text-positive dashboard-short:py-[0.2rem]">
                 {statusLabels[data.square.status]}
               </span>
             </div>
-            <dl className="details">
+            <dl className="m-0 grid grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)] gap-x-6 gap-y-[0.8rem] mobile:grid-cols-1 mobile:gap-[0.3rem] [&_dt]:text-muted [&_dd]:m-0 [&_dd]:wrap-anywhere mobile:[&_dd]:mb-[0.8rem]">
               <dt>Merchant</dt>
               <dd>{data.square.merchant_name ?? "Not yet available"}</dd>
               <dt>Sync status</dt>
@@ -115,12 +124,17 @@ export function ConnectionsPage({
               />
             )}
           </section>
-          <section className="card" aria-labelledby="meta-heading">
-            <div className="card-heading">
+          <section
+            className="rounded-2xl border border-line bg-[linear-gradient(115deg,var(--color-surface-raised),var(--color-surface-inset))] p-[clamp(1.25rem,4vw,2.4rem)]"
+            aria-labelledby="meta-heading"
+          >
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 mobile:items-start dashboard:mb-2 dashboard-compact:mb-[0.35rem] [&_h2]:m-0 dashboard:[&_h2]:text-[clamp(1.15rem,2.4vh,1.6rem)]">
               <h2 id="meta-heading">Meta</h2>
-              <span className="status-badge">{statusLabels[meta.status]}</span>
+              <span className="rounded-[2rem] border border-positive-border bg-positive-surface px-[0.8rem] py-[0.35rem] text-[0.875rem] text-positive dashboard-short:py-[0.2rem]">
+                {statusLabels[meta.status]}
+              </span>
             </div>
-            <dl className="details">
+            <dl className="m-0 grid grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)] gap-x-6 gap-y-[0.8rem] mobile:grid-cols-1 mobile:gap-[0.3rem] [&_dt]:text-muted [&_dd]:m-0 [&_dd]:wrap-anywhere mobile:[&_dd]:mb-[0.8rem]">
               <dt>Ad account</dt>
               <dd>{meta.ad_account?.name ?? "Not selected"}</dd>
               <dt>Dataset</dt>
@@ -168,7 +182,7 @@ export function ConnectionsPage({
               />
             )}
           </section>
-          <aside className="tracking-status">
+          <aside className="px-1 py-3 text-muted [&_h2]:mb-[0.4rem] [&_h2]:text-[1rem] [&_h2]:text-foreground">
             <h2>Tracking</h2>
             <p>
               {data.tracking.status === "active"
@@ -209,7 +223,7 @@ function AuthorizeButton({
     );
   };
   return (
-    <div className="provider-action">
+    <div className="mt-6 [&_p]:mt-3">
       <button
         type="button"
         disabled={request.status === "loading" || leaving}
@@ -296,9 +310,9 @@ function MetaSetup({
   if (needsReconnect || saving || (assetUnavailable && savedAccount))
     retry = undefined;
   return (
-    <div className="asset-selection">
+    <div className="mt-[1.7rem] border-t border-line pt-6 [&_form]:mb-4 [&_form]:grid [&_form]:max-w-[38rem] [&_form]:gap-[0.65rem] [&_select]:mb-3 [&_select]:w-full [&_select]:min-w-0 [&_select]:bg-surface-input [&_select]:text-foreground [&_form_button]:justify-self-start">
       <h3>Finish Meta setup</h3>
-      <p className="muted">
+      <p className="text-muted">
         Flywheel creates or reuses the Flywheel Purchases dataset and connects
         it to your ad account.
       </p>
@@ -311,7 +325,7 @@ function MetaSetup({
       />
       {automaticAccount && <p>Setting up {automaticAccount.name}.</p>}
       {accounts?.length === 0 && (
-        <p className="notice">
+        <p className="mb-4 rounded-[0.65rem] border px-5 py-4 wrap-anywhere [&_p:last-child]:mb-0 border-info-border bg-info-surface">
           No selectable ad accounts are available. Check access in Meta, then
           reload the choices.
         </p>
@@ -361,7 +375,11 @@ function MetaSetup({
         </form>
       )}
       {!loading && !saving && !error && !automaticAccount && (
-        <button type="button" className="quiet-button" onClick={reload}>
+        <button
+          type="button"
+          className="border-line bg-transparent text-quiet [&:hover:not(:disabled):not([aria-disabled=true])]:bg-surface-hover"
+          onClick={reload}
+        >
           Reload choices
         </button>
       )}

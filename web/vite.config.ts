@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
@@ -35,7 +36,7 @@ export default defineConfig(async ({ command, mode }) => {
 
   return {
     envDir: repositoryRoot,
-    plugins: [react(), ...mockPlugins],
+    plugins: [tailwindcss(), react(), ...mockPlugins],
     server: {
       host: "127.0.0.1",
       port: frontendPort,

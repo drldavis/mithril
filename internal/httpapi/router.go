@@ -24,7 +24,10 @@ type ProtectedRoutes struct {
 	Connections    *handler.Connections
 }
 
-type PublicRoutes struct{ Square *handler.Square }
+type PublicRoutes struct {
+	Square   *handler.Square
+	Waitlist *handler.Waitlist
+}
 
 func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.Logger, protected *ProtectedRoutes, public ...PublicRoutes) (*echo.Echo, error) {
 	staticHandler, err := newStaticHandler(staticDir)
@@ -77,6 +80,9 @@ func New(databaseHealth handler.DatabaseHealth, staticDir string, logger *slog.L
 		}
 	}
 	for _, routes := range public {
+		if routes.Waitlist != nil {
+			e.POST("/api/v1/waitlist", routes.Waitlist.Post)
+		}
 		if routes.Square != nil {
 			e.GET("/oauth/square/callback", routes.Square.Callback)
 		}

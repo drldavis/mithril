@@ -79,8 +79,8 @@ export function DashboardPage({
     );
   if (!data) return null;
   return (
-    <div className="dashboard-cards">
-      <p className="report-context">
+    <div className="grid gap-[1.3rem] dashboard:gap-[clamp(0.5rem,1.2vh,1rem)] dashboard-compact:gap-[0.4rem] dashboard-short:gap-1">
+      <p className="mt-0 mb-[0.4rem] text-[0.875rem] text-muted dashboard:m-0 dashboard-compact:leading-[1.2]">
         Reporting timezone: {data.date_range.timezone} · Inclusive dates:{" "}
         {data.date_range.start_date} – {data.date_range.end_date}
       </p>
