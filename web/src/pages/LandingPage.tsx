@@ -36,8 +36,8 @@ export function LandingPage() {
   }
 
   return (
-    <div className="landing-page min-h-screen font-sans text-[14px] leading-normal text-landing-text scheme-light">
-      <header className="mx-auto flex max-w-[1024px] items-center gap-[10px] px-[34px] py-[26px] text-[22px] font-[650] tracking-[-0.055em] text-landing-primary max-[620px]:p-[22px]">
+    <div className="landing-page flex min-h-dvh flex-col font-sans text-[14px] leading-normal text-landing-text scheme-light">
+      <header className="mx-auto flex w-full max-w-[1024px] shrink-0 items-center gap-[10px] px-[34px] py-[26px] text-[22px] font-[650] tracking-[-0.055em] text-landing-primary max-[620px]:p-[22px]">
         <span
           aria-hidden="true"
           className="inline-grid size-[29px] place-items-center rounded-full bg-landing-primary text-[21px] tracking-normal text-white"
@@ -46,7 +46,7 @@ export function LandingPage() {
         </span>
         <span>Flywheel</span>
       </header>
-      <main className="mx-auto max-w-[880px] px-8 pt-[26px] pb-11 text-center max-[620px]:px-5 max-[620px]:pt-[19px] max-[620px]:pb-[30px]">
+      <main className="mx-auto my-auto w-full max-w-[880px] shrink-0 px-8 py-11 text-center max-[620px]:px-5 max-[620px]:py-[30px]">
         <h1 className="mx-auto mb-0 max-w-[740px] text-[clamp(32px,5.2vw,51px)] leading-[1.09] font-semibold tracking-[-0.045em] text-balance">
           Which leads became customers?
           <br />
@@ -60,9 +60,9 @@ export function LandingPage() {
         </p>
         <section
           aria-label="Example lead outcomes"
-          className="mt-[34px] mb-10 rounded-[10px] border border-landing-border bg-landing-panel text-left max-[620px]:mt-[27px]"
+          className="landing-glass-card mt-[34px] mb-10 rounded-[20px] border text-left max-[620px]:mt-[27px]"
         >
-          <div className="flex flex-wrap justify-between gap-3 border-b border-landing-border px-[23px] py-[17px] text-[12px] text-landing-muted max-[620px]:px-5 max-[620px]:py-[14px]">
+          <div className="flex flex-wrap justify-between gap-3 border-b border-landing-border/20 px-[23px] py-[17px] text-[12px] text-landing-muted max-[620px]:px-5 max-[620px]:py-[14px]">
             <strong className="font-medium text-landing-text">
               Leads submitted July–September
             </strong>
@@ -90,7 +90,7 @@ export function LandingPage() {
             ].map((metric) => (
               <div
                 key={metric.label}
-                className="px-[23px] not-first:border-l not-first:border-landing-border max-[620px]:grid max-[620px]:grid-cols-[1fr_auto] max-[620px]:items-center max-[620px]:gap-x-3 max-[620px]:gap-y-[7px] max-[620px]:p-5 max-[620px]:not-first:border-t max-[620px]:not-first:border-l-0 max-[350px]:grid-cols-1"
+                className="px-[23px] not-first:border-l not-first:border-landing-border/20 max-[620px]:grid max-[620px]:grid-cols-[1fr_auto] max-[620px]:items-center max-[620px]:gap-x-3 max-[620px]:gap-y-[7px] max-[620px]:p-5 max-[620px]:not-first:border-t max-[620px]:not-first:border-l-0 max-[350px]:grid-cols-1"
               >
                 <dt className="mb-3 text-[13px] text-landing-muted max-[620px]:mb-0">
                   {metric.label}
@@ -139,12 +139,12 @@ export function LandingPage() {
               maxLength={254}
               disabled={status === "saving"}
               aria-describedby="signup-note"
-              className="min-w-0 flex-1 rounded-md border-landing-border bg-landing-panel px-[14px] py-3 text-[16px] leading-[1.4] text-landing-text placeholder:text-landing-muted focus:border-landing-primary focus-visible:outline-landing-primary"
+              className="landing-glass-input min-w-0 flex-1 rounded-xl border-landing-border/30 bg-white/35 px-[14px] py-3 text-[16px] leading-[1.4] text-landing-text placeholder:text-landing-muted focus:border-landing-primary focus-visible:outline-landing-primary"
             />
             <button
               type="submit"
               disabled={status === "saving"}
-              className="min-h-[46px] shrink-0 rounded-md border-0 bg-landing-primary px-5 py-[13px] text-[14px] leading-[1.4] font-[550] text-white hover:bg-landing-primary-hover focus-visible:outline-landing-primary"
+              className="landing-submit-button min-h-[46px] shrink-0 rounded-xl border-0 bg-landing-primary px-5 py-[13px] text-[14px] leading-[1.4] font-[550] text-white hover:bg-landing-primary-hover focus-visible:outline-landing-primary"
             >
               {status === "saving"
                 ? "Saving…"
@@ -176,7 +176,7 @@ export function LandingPage() {
           </noscript>
         </form>
       </main>
-      <footer className="flex flex-wrap justify-between gap-[14px] border-t border-landing-border px-[34px] py-4 text-[11px] text-landing-muted max-[620px]:px-[22px] max-[620px]:py-[15px]">
+      <footer className="flex shrink-0 flex-wrap justify-between gap-[14px] border-t border-landing-border px-[34px] py-4 text-[11px] text-landing-muted max-[620px]:px-[22px] max-[620px]:py-[15px]">
         <span>Flywheel</span>
         <span>From lead to paying customer.</span>
       </footer>
