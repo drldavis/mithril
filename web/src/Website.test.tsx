@@ -47,8 +47,19 @@ describe("Public homepage", () => {
       body: JSON.stringify({ email: "person@example.com" }),
     });
     complete(new Response(null, { status: 204 }));
-    expect(await screen.findByText(/You’re on the list!/)).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "You’re on the list!" }),
+    ).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You’re on the list! We’ll email you when Flywheel launches.",
+    );
     expect(screen.getByLabelText("Email address")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "another@example.com" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Notify me at launch" }),
+    ).toBeVisible();
   });
 
   it.each([400, 503, "network"])(
@@ -83,7 +94,9 @@ describe("Public homepage", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Notify me at launch" }),
       );
-      expect(await screen.findByText(/You’re on the list!/)).toBeVisible();
+      expect(
+        await screen.findByRole("button", { name: "You’re on the list!" }),
+      ).toBeVisible();
     },
   );
 });

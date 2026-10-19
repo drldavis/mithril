@@ -146,7 +146,11 @@ export function LandingPage() {
               disabled={status === "saving"}
               className="min-h-[46px] shrink-0 rounded-md border-0 bg-landing-primary px-5 py-[13px] text-[14px] leading-[1.4] font-[550] text-white hover:bg-landing-primary-hover focus-visible:outline-landing-primary"
             >
-              {status === "saving" ? "Saving…" : "Notify me at launch"}
+              {status === "saving"
+                ? "Saving…"
+                : status === "success"
+                  ? "You’re on the list!"
+                  : "Notify me at launch"}
             </button>
           </div>
           <p
