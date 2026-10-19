@@ -183,7 +183,7 @@ func (f *squareFixture) buildRouter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(static, "index.html"), []byte("shell"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	router, err := httpapi.New(f.pool, static, slog.New(slog.NewJSONHandler(f.logs, nil)), &httpapi.ProtectedRoutes{Authentication: authentication.Handle, Me: handler.NewMe(), Square: squareHandler, Connections: handler.NewConnections(f.status)}, httpapi.PublicRoutes{Square: squareHandler})
+	router, err := httpapi.New(f.pool, static, slog.New(slog.NewJSONHandler(f.logs, nil)), &httpapi.ProtectedRoutes{Authentication: authentication.Handle, Me: handler.NewMe(), Square: squareHandler, Connections: handler.NewConnections(f.status), ReportImports: handler.NewReportImports(service.NewReportImportService(store.NewReportingStore(f.pool), credentials.NewVault(f.keyring), f.clock.Now)), ReportingSources: handler.NewReportingSources(service.NewReportingReadService(store.NewReportingStore(f.pool), f.clock.Now)), Dashboard: handler.NewDashboard(service.NewReportingReadService(store.NewReportingStore(f.pool), f.clock.Now))}, httpapi.PublicRoutes{Square: squareHandler})
 	if err != nil {
 		t.Fatal(err)
 	}

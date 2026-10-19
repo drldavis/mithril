@@ -31,10 +31,12 @@ type MetaAuthorization struct {
 }
 
 type metaCredential struct {
-	AccessToken        string `json:"access_token"`
-	SubjectID          string `json:"subject_id,omitempty"`
-	TokenType          string `json:"token_type,omitempty"`
-	LegacySystemUserID string `json:"system_user_id,omitempty"`
+	ReportingPageIDs   []string         `json:"reporting_page_ids,omitempty"`
+	PageGrants         []meta.PageGrant `json:"page_grants,omitempty"`
+	AccessToken        string           `json:"access_token"`
+	SubjectID          string           `json:"subject_id,omitempty"`
+	TokenType          string           `json:"token_type,omitempty"`
+	LegacySystemUserID string           `json:"system_user_id,omitempty"`
 }
 
 type MetaSelection struct {
@@ -132,6 +134,12 @@ func (s *MetaConnectionService) Complete(ctx context.Context, state, binding, co
 	if expired(expiry, s.now()) {
 		return true, ErrConnectionNotReady
 	}
+	pageGrants, pageErr := s.client.PageGrants(ctx, token.AccessToken, inspection.Subject)
+	if pageErr != nil {
+		// Reporting grants are optional for the existing dataset connection.
+		pageGrants = nil
+		slog.WarnContext(ctx, "Meta reporting Page access unavailable")
+	}
 	var business string
 	previous, previousErr := s.connections.GetDeliveryTarget(ctx, tenant)
 	if previousErr == nil {
@@ -155,7 +163,7 @@ func (s *MetaConnectionService) Complete(ctx context.Context, state, binding, co
 		if err := s.credentials.WithStore(txStore).Save(ctx, SaveProviderCredentials{
 			TenantID: tenant, Provider: ProviderMeta, ExternalAccountID: businessID,
 			MetaTokenType: &inspection.Type,
-			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type}, ExpiresAt: expiry,
+			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type, PageGrants: pageGrants}, ExpiresAt: expiry,
 		}); err != nil {
 			return err
 		}
@@ -254,7 +262,7 @@ func (s *MetaConnectionService) Select(ctx context.Context, tenant uuid.UUID, ac
 		return MetaSelection{}, connectionStoreError(err)
 	}
 	if credential.TokenType == "USER" && s.client.UsesOnBehalfOf() {
-		if err := s.provisionDelivery(ctx, tenant, credential, metadata, businessID, selection.AdAccount.ID, selection.Dataset.ID); err != nil {
+		if err := s.provisionSystemAccess(ctx, tenant, credential, metadata, businessID, selection.AdAccount.ID, selection.Dataset.ID); err != nil {
 			return MetaSelection{}, err
 		}
 		selection.Status = "connected"
@@ -262,15 +270,15 @@ func (s *MetaConnectionService) Select(ctx context.Context, tenant uuid.UUID, ac
 	return selection, nil
 }
 
-func (s *MetaConnectionService) provisionDelivery(ctx context.Context, tenant uuid.UUID, credential metaCredential, metadata ProviderCredentialMetadata, businessID, accountID, datasetID string) error {
+func (s *MetaConnectionService) provisionSystemAccess(ctx context.Context, tenant uuid.UUID, credential metaCredential, metadata ProviderCredentialMetadata, businessID, accountID, datasetID string) error {
 	token, inspection, err := s.client.ProvisionSystemUser(ctx, credential.AccessToken, businessID, accountID, datasetID)
 	if err != nil {
-		slog.WarnContext(ctx, "Meta delivery provisioning failed", "stage", "on_behalf_of")
+		slog.WarnContext(ctx, "Meta system-user provisioning failed", "stage", "on_behalf_of")
 		return ErrProviderUnavailable
 	}
 	assets, err := s.client.Assets(ctx, token.AccessToken, businessID)
 	if err != nil {
-		slog.WarnContext(ctx, "Meta delivery provisioning failed", "stage", "verify_ad_account")
+		slog.WarnContext(ctx, "Meta system-user provisioning failed", "stage", "verify_ad_account")
 		return ErrProviderUnavailable
 	}
 	found := false
@@ -282,18 +290,31 @@ func (s *MetaConnectionService) provisionDelivery(ctx context.Context, tenant uu
 	}
 	linked, err := s.client.DatasetLinked(ctx, token.AccessToken, accountID, datasetID)
 	if err != nil || !linked {
-		slog.WarnContext(ctx, "Meta delivery provisioning failed", "stage", "verify_dataset_association")
+		slog.WarnContext(ctx, "Meta system-user provisioning failed", "stage", "verify_dataset_association")
 		return ErrProviderUnavailable
 	}
 	if expired(inspection.ExpiresAt, s.now()) {
 		return ErrConnectionNotReady
+	}
+	if len(credential.PageGrants) == 0 {
+		credential.PageGrants, err = s.client.PageGrants(ctx, credential.AccessToken, credential.SubjectID)
+		if err != nil {
+			return ErrProviderUnavailable
+		}
+	}
+	reportingPages, reportingErr := s.client.ProvisionReportingPages(ctx, credential.AccessToken, businessID, token.AccessToken, inspection, credential.PageGrants)
+	if reportingErr != nil {
+		slog.WarnContext(ctx, "Meta reporting provisioning unavailable", "reason", reportingErr.Error())
+		// Retain the bootstrap grant so setup can retry without another login.
+		// A partial system credential must never be presented as connected.
+		return ErrProviderUnavailable
 	}
 	target := store.MetaDeliveryTarget{Generation: metadata.Generation, BusinessID: businessID, AdAccountID: accountID, DatasetID: datasetID}
 	err = s.connections.PromoteDelivery(ctx, tenant, target, s.now, func(txStore *store.ProviderConnectionStore) error {
 		if err := s.credentials.WithStore(txStore).Save(ctx, SaveProviderCredentials{
 			TenantID: tenant, Provider: ProviderMeta, ExternalAccountID: &businessID,
 			MetaTokenType: &inspection.Type,
-			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type},
+			Credential:    metaCredential{AccessToken: token.AccessToken, SubjectID: inspection.Subject, TokenType: inspection.Type, ReportingPageIDs: reportingPages},
 			ExpiresAt:     inspection.ExpiresAt,
 		}); err != nil {
 			return err

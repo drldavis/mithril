@@ -8,7 +8,9 @@ sql:
       - "db/migrations/000004_meta_dataset_setup.up.sql"
       - "db/migrations/000005_meta_dataset_name_lookup.up.sql"
       - "db/migrations/000006_meta_delivery_token.up.sql"
-      - "db/migrations/000007_waitlist.up.sql"
+      - "db/migrations/000007_meta_reporting.up.sql"
+      - "db/migrations/000008_report_uploads.up.sql"
+      - "db/migrations/000009_waitlist.up.sql"
     queries: "db/queries"
     gen:
       go:

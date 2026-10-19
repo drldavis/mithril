@@ -1,5 +1,11 @@
 import type { ApiFailure } from "../api/ApiError";
 const messages: Record<ApiFailure["_tag"], string> = {
+  PreviewChanged:
+    "Your data changed since this review. Review the files again.",
+  PreviewExpired: "This review expired. Review the files again.",
+  IdempotencyConflict: "This upload changed. Review the files again.",
+  UploadTooLarge: "Choose up to 10 files, totaling no more than 25 MB.",
+  UnsupportedMediaType: "Upload the original CSV export from Meta.",
   Unauthenticated: "Your session has expired. Please sign in again.",
   Forbidden: "Your account does not have access to this business.",
   ServiceUnavailable: "We couldn't reach the service. Please try again.",

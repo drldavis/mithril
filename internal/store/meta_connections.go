@@ -251,3 +251,7 @@ func changedRow(count int64, err error) error {
 	}
 	return nil
 }
+
+func (s *MetaConnectionStore) ReportingState(ctx context.Context, tenant uuid.UUID) (ReportingState, error) {
+	return NewReportingStore(s.pool).State(ctx, tenant)
+}

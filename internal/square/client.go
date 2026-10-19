@@ -184,3 +184,6 @@ func providerError(status int, body []byte) error {
 	}
 	return nil
 }
+
+// Sandbox reports whether this client can only call Square sandbox endpoints.
+func (c *Client) Sandbox() bool { return c.options.Environment == "sandbox" }

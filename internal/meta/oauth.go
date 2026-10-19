@@ -20,6 +20,7 @@ type Token struct {
 }
 
 type Inspection struct {
+	Scopes    []string
 	Subject   string
 	Type      string
 	ExpiresAt *time.Time
@@ -51,20 +52,25 @@ func (c *Client) ExchangeCode(ctx context.Context, code string, now time.Time) (
 func (c *Client) ExtendUserToken(ctx context.Context, token string, now time.Time) (Token, error) {
 	var wire struct {
 		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
+		ExpiresIn   *int64 `json:"expires_in"`
 	}
-	err := c.post(ctx, "/oauth/access_token", url.Values{
+	err := c.get(ctx, "/oauth/access_token", url.Values{
 		"grant_type": {"fb_exchange_token"}, "client_id": {c.config.AppID},
 		"client_secret": {c.config.AppSecret}, "fb_exchange_token": {token},
-	}, "", &wire)
+	}, "", true, &wire)
 	if err != nil {
 		return Token{}, err
 	}
-	if wire.AccessToken == "" || wire.ExpiresIn <= 0 || wire.ExpiresIn > 3153600000 {
+	if wire.AccessToken == "" || (wire.ExpiresIn != nil && (*wire.ExpiresIn < 0 || *wire.ExpiresIn > 3153600000)) {
 		return Token{}, ErrUnavailable
 	}
-	expiry := now.Add(time.Duration(wire.ExpiresIn) * time.Second)
-	return Token{AccessToken: wire.AccessToken, ExpiresAt: &expiry}, nil
+	// A missing or zero lifetime is resolved by the caller's mandatory token inspection.
+	result := Token{AccessToken: wire.AccessToken}
+	if wire.ExpiresIn != nil && *wire.ExpiresIn > 0 {
+		expiry := now.Add(time.Duration(*wire.ExpiresIn) * time.Second)
+		result.ExpiresAt = &expiry
+	}
+	return result, nil
 }
 
 func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, error) {
@@ -114,7 +120,7 @@ func (c *Client) InspectToken(ctx context.Context, token string) (Inspection, er
 			return Inspection{}, ErrUnavailable
 		}
 	}
-	return Inspection{Subject: data.Subject, Type: data.Type, ExpiresAt: EarlierExpiry(unixExpiry(data.ExpiresAt), unixExpiry(dataExpiry))}, nil
+	return Inspection{Scopes: data.Scopes, Subject: data.Subject, Type: data.Type, ExpiresAt: EarlierExpiry(unixExpiry(data.ExpiresAt), unixExpiry(dataExpiry))}, nil
 }
 
 func (c *Client) ValidateUserIdentity(ctx context.Context, token, subject string) error {
@@ -146,4 +152,22 @@ func EarlierExpiry(first, second *time.Time) *time.Time {
 		return first
 	}
 	return second
+}
+
+func (i Inspection) CanReadLeads() bool {
+	if i.Type != "SYSTEM_USER" {
+		return false
+	}
+	for _, required := range []string{"leads_retrieval", "pages_show_list", "pages_read_engagement", "pages_manage_ads"} {
+		found := false
+		for _, scope := range i.Scopes {
+			if scope == required {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

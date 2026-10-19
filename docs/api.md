@@ -1,6 +1,6 @@
 # MVP frontend API contract
 
-Status: approved for parallel frontend and backend implementation.
+Status: uploaded-report release contract.
 
 ## Conventions
 
@@ -60,7 +60,8 @@ Response `200`:
       "name": "Flywheel Purchases"
     },
     "last_reported_at": "2026-10-02T18:30:00Z",
-    "reporting_status": "current"
+    "reporting_status": "current",
+    "reporting_reason": null
   },
   "tracking": {
     "status": "active",
@@ -123,7 +124,7 @@ The frontend then reloads `GET /api/v1/connections`. OAuth codes, state, tokens,
 
 ### `POST /api/v1/connections/meta/authorize`
 
-Starts Meta authorization. The default `setup` purpose requests a user token to create or recover the Flywheel dataset and provision the customer system user. Reconnection uses the same purpose.
+Starts Meta user authorization for initial setup or reconnection. The backend creates or recovers the Flywheel dataset and automatically provisions the client system user for background work. There is no separate system-user login.
 
 Request body:
 
@@ -159,7 +160,7 @@ Query parameters:
 /connections?provider=meta&result=authorized
 ```
 
-The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected. Flywheel then finds or creates and associates a "Flywheel Purchases" dataset and provisions a customer system-user token through Meta's Business On Behalf Of API. If dataset setup succeeds but token provisioning fails, `delivery_authorization_required` means the frontend retries the saved selection without another Meta login. Reconnection remains available if the saved ad account is no longer accessible; a new grant clears that selection so another account can be chosen. When exactly one ad account is available, the frontend submits that account automatically and shows setup progress. It asks Kevin to choose only when multiple accounts are available. An already connected account does not trigger setup again. Kevin does not select or create a dataset. A callback failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
+The frontend reloads connection state. Meta remains `selection_required` until an ad account has been selected. Flywheel then finds or creates and associates a "Flywheel Purchases" dataset and provisions a customer system-user token through Meta's Business On Behalf Of API. If dataset setup succeeds but system-token provisioning or Page/lead access verification fails, `delivery_authorization_required` means the frontend retries the saved selection without another Meta login. Reconnection remains available if the saved ad account is no longer accessible; a new user grant clears that selection so another account can be chosen. When exactly one ad account is available, the frontend submits that account automatically and shows setup progress. It asks Kevin to choose only when multiple accounts are available. An already connected account does not trigger setup again. Kevin does not select or create a dataset. A callback failure redirects with `result=failed&code=authorization_failed` and no sensitive details.
 
 ### `GET /api/v1/connections/meta/assets`
 
@@ -186,7 +187,7 @@ An empty array means authorization succeeded but no selectable ad account is ava
 
 ### `PUT /api/v1/connections/meta/selection`
 
-Selects the ad account used for reporting. The backend looks for a single dataset named "Flywheel Purchases" in the authorized Meta business, creates it only if none exists, associates it with this ad account for conversion delivery, and stores its ID. It does not select datasets with other names or ask Kevin to choose one. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry finds the dataset by name. Multiple name matches stop setup rather than choosing one. After dataset setup, Flywheel establishes or reuses the On Behalf Of relationship, mints a customer system-user token, assigns the selected ad account, verifies dataset access, and stores that token encrypted. A provisioning failure preserves the dataset and can be retried with the same request.
+Selects the ad account used for reporting. The backend looks for a single dataset named "Flywheel Purchases" in the authorized Meta business, creates it only if none exists, associates it with this ad account for conversion delivery, and stores its ID. It does not select datasets with other names or ask Kevin to choose one. Repeating the same request or reconnecting reuses the stored dataset rather than creating another one. If setup fails after creation, a retry finds the dataset by name. Multiple name matches stop setup rather than choosing one. After dataset setup, Flywheel establishes or reuses the On Behalf Of relationship, mints a customer system-user token, assigns the selected ad account and authorized business Pages, verifies dataset and system-derived Page/lead access, and stores only the system token encrypted. Page setup failure returns `503 provider_unavailable`, retains the original encrypted user grant for retry, and leaves the connection in `delivery_authorization_required` instead of marking it connected. A provisioning failure preserves the dataset and can be retried with the same request.
 
 Request body:
 
@@ -216,128 +217,303 @@ Response `200`:
 
 Returns `400 invalid_request` when the ad account ID is malformed, `409 asset_unavailable` when the authenticated Meta connection cannot access the ad account, and `503 provider_unavailable` when Meta is temporarily unavailable during dataset setup. Current Meta permissions and dataset creation and association APIs must be verified during integration design.
 
-## Dashboard
+## Uploaded reporting
 
-### `GET /api/v1/dashboard?start_date=2026-09-01&end_date=2026-09-30`
+The Data page uses Square plus user-uploaded Meta lead and daily-spend exports. Meta
+connection endpoints above remain for compatibility; no Meta login, dataset, token,
+or provider permission is required by uploaded reporting. `/connections` remains a
+frontend callback alias for Data. The old Meta-attributed-revenue, ROAS and delivery
+screen contracts are superseded.
 
-Both dates are inclusive. Meta metrics use the reporting convention named in the response; Square metrics use payment completion time. The response may contain stale or unavailable Meta reporting alongside current Square coverage.
+The dashboard backend consumes `ReportingReadService.Report(ctx, tenantID, query)`;
+it reads saved matching results and independently published spend, without provider
+calls or request-time matching. Use the following HTTP interface from the frontend.
 
-Query parameters:
+## `GET /api/v1/reporting/sources`
 
-| Name | Required | Format | Meaning |
-| --- | --- | --- | --- |
-| `start_date` | Yes | `YYYY-MM-DD` | First included reporting date. |
-| `end_date` | Yes | `YYYY-MM-DD` | Last included reporting date; must be on or after `start_date`. |
+Headers: required `Authorization: Bearer <Clerk session token>`. Tenant comes from
+that session; no tenant parameter is accepted. Path/query parameters: None.
+Request body: None. Responses use `Cache-Control: no-store`.
 
-Response `200`:
+Success `200`:
 
 ```json
 {
-  "date_range": {
-    "start_date": "2026-09-01",
-    "end_date": "2026-09-30",
-    "timezone": "America/Denver"
-  },
-  "meta": {
-    "status": "current",
-    "spend": {
-      "amount_minor": 240000,
-      "currency": "USD"
-    },
-    "attributed_revenue": {
-      "amount_minor": 780000,
-      "currency": "USD"
-    },
-    "roas": 3.25,
-    "last_refreshed_at": "2026-10-02T18:30:00Z",
-    "attribution_setting": "7-day click, 1-day view",
-    "reporting_date_basis": "impression"
-  },
+  "timezone": "America/Denver",
+  "currency": "USD",
   "square": {
     "status": "current",
-    "completed_payment_value": {
-      "amount_minor": 925000,
-      "currency": "USD"
+    "payments_checked_through": "2026-10-09T18:00:00Z",
+    "reason": null
+  },
+  "leads": {
+    "latest_import": {
+      "id": "9cde47ab-a726-452c-845d-736483ff11e5",
+      "status": "succeeded",
+      "submitted_at": "2026-10-09T17:00:00Z",
+      "completed_at": "2026-10-09T17:01:00Z",
+      "reason": null
     },
-    "sent_payment_value": {
-      "amount_minor": 795000,
-      "currency": "USD"
-    },
-    "coverage_percent": 85.95,
-    "sent_payment_count": 64,
-    "unmatched_payment_count": 10,
-    "unmatched_payment_value": {
-      "amount_minor": 130000,
-      "currency": "USD"
-    },
-    "delivery_attention_count": 0,
-    "last_synced_at": "2026-10-02T19:00:00Z"
+    "last_successful_import_at": "2026-10-09T17:01:00Z",
+    "uploaded_periods": [{"start_date": "2026-09-01", "end_date": "2026-09-30"}]
+  },
+  "spend": {
+    "latest_import": null,
+    "last_successful_import_at": null,
+    "uploaded_periods": []
   }
 }
 ```
 
-Allowed `meta.status` and `square.status` values are `current`, `stale`, and `unavailable`.
+`timezone` is null before established; currency is always USD. `square.status` is
+`not_started`, `processing`, `current`, `stale`, or `failed`; its timestamp is null
+until reporting history has been successfully checked. Reasons are null or
+`square_connection_required`, `square_reauthorization_required`, `square_refresh_failed`,
+`refresh_overdue`. Ordinary Square connection details/authorization continue to use
+existing `/api/v1/connections` endpoints without a new duplicate contract.
 
-- A legitimate zero is a money object whose `amount_minor` is `0`.
-- When a section is unavailable, its money, ratio, count, and freshness fields are null.
-- When spend is zero, `roas` is null.
-- `coverage_percent` is null when completed payment value is zero.
-- Different currencies are never added together. The response preserves the currency of each source; pilot activation verifies that the connected accounts use the intended currency.
-- The endpoint returns `400 invalid_date_range` when dates are missing, invalid, or reversed.
+Both upload groups have the same shape. Successful file import and completed Square
+matching are separate: new uploaded coverage may be ahead of the last published
+matching results. Latest-import status is `queued`, `processing`,
+`succeeded`, or `failed`. Dates describe supplied exports, not verified whole-account
+coverage. Preserve gaps; a failed latest attempt does not clear successful periods.
 
-## Payments needing attention
+Errors: `401 unauthenticated`, `403 forbidden`, `503 service_unavailable`, `500 internal`.
+Each uses the existing envelope:
 
-### `GET /api/v1/payment-issues?start_date=2026-09-01&end_date=2026-09-30&category=unmatched&limit=50`
+```json
+{"error":{"code":"unauthenticated","message":"Authentication is required.","request_id":"request-correlation-id"}}
+```
 
-Lists only the safe payment details required by the read-only review screens. `category` is `unmatched` or `delivery_attention`. Dates are inclusive and use payment completion time. `limit` defaults to 50 and may be 1–100.
+## `POST /api/v1/reporting/imports/preview`
 
-Query parameters:
+Headers: required bearer authorization; `Content-Type: multipart/form-data` with
+boundary. Path/query parameters: None. Request parts:
 
-| Name | Required | Format / allowed values | Meaning |
-| --- | --- | --- | --- |
-| `start_date` | Yes | `YYYY-MM-DD` | First included payment-completion date. |
-| `end_date` | Yes | `YYYY-MM-DD` | Last included payment-completion date; must be on or after `start_date`. |
-| `category` | Yes | `unmatched`, `delivery_attention` | Type of payment issue to return. |
-| `cursor` | No | Opaque string | `next_cursor` from the previous response. Omit for the first page. |
-| `limit` | No | Integer from 1–100 | Maximum issues returned; defaults to 50. |
-
-Response `200`:
+- `kind`: required text, `leads` or `spend`; one kind per batch.
+- `files`: repeated required CSV file parts, 1–10 files, at most 25 MiB total file
+  bytes and 100,000 total data rows. No ZIP or spreadsheet-workbook uploads.
+- `metadata`: optional JSON part, shape below. File indexes are zero-based multipart
+  file order. Missing metadata is detected or returned as required for review.
+  Currency and tenant fields are not accepted.
 
 ```json
 {
-  "issues": [
-    {
-      "id": "internal-payment-id",
-      "completed_at": "2026-09-14T21:05:00Z",
-      "amount": {
-        "amount_minor": 13000,
-        "currency": "USD"
-      },
-      "category": "unmatched",
-      "reason": "no_usable_customer_identifier"
-    }
-  ],
-  "next_cursor": null
+  "timezone": "America/Denver",
+  "files": [
+    {"file_index": 0, "start_date": "2026-09-01", "end_date": "2026-09-30"}
+  ]
 }
 ```
 
-Allowed reasons:
+Timezone must be a valid IANA name. Saved timezone is reused; a conflicting explicit
+value or export timezone is an error, not a silent settings change. Dates must be
+provided together, inclusive YYYY-MM-DD, start <= end. Use actual export metadata
+when present; individual row timestamps do not certify the export period. Caller
+metadata cannot override a contradictory explicit export currency/date/account value.
 
-- Unmatched: `customer_not_linked`, `no_usable_customer_identifier`.
-- Delivery attention: `delivery_failed`, `delivery_outcome_unknown`.
+Success `200` (including files needing correction):
 
-The response never contains customer names, email addresses, phone numbers, Meta payloads, provider credentials, or raw provider errors. An empty result is `200` with an empty `issues` array. An invalid cursor, category, limit, or date range returns `400 invalid_request`.
+```json
+{
+  "ready": true,
+  "preview_token": "opaque-review-token",
+  "expires_at": "2026-10-09T19:00:00Z",
+  "kind": "leads",
+  "timezone": "America/Denver",
+  "currency": "USD",
+  "required_fields": [],
+  "files": [{
+    "file_index": 0,
+    "filename": "facebook-leads.csv",
+    "row_count": 120,
+    "start_date": "2026-09-01",
+    "end_date": "2026-09-30",
+    "period_source": "provided",
+    "errors": [],
+    "warnings": []
+  }],
+  "summary": {
+    "new_records": 100,
+    "updated_records": 5,
+    "unchanged_records": 10,
+    "excluded_records": 5,
+    "excluded_by_reason": {"organic": 5}
+  }
+}
+```
 
-## Error codes added by the MVP
+`ready=false` means at least one blocking error/required field; `preview_token` and
+`expires_at` are null. Unknown dates/timezone/counts are null, never fabricated zero.
+`period_source` is `export`, `provided`, or null. `required_fields` is an array such as
+`["timezone", "files.0.start_date", "files.0.end_date"]`. Counts represent canonical
+submission IDs or ad/day records, not matched people or conversion results. Duplicate
+records in the batch are resolved only when consistent; contradictory same-ID records
+are blocking rather than dependent on file order. Summary counts are null if the batch
+cannot be classified. Explicitly non-USD spend blocks import; no currency prompt.
 
-| HTTP status | Code | Meaning |
-| --- | --- | --- |
-| `400` | `invalid_date_range` | Dates are missing, invalid, or reversed. |
-| `409` | `connection_not_ready` | The provider must be connected or reauthorized first. |
-| `409` | `asset_unavailable` | The selected Meta asset is not accessible to the connection. |
-| `503` | `provider_unavailable` | Square or Meta is temporarily unavailable for an operation that requires a live provider call. |
+File errors/warnings have this shape, with safe explanations and no cell values:
 
-Foundation error codes continue to apply. Dashboard reads normally return partial or stale data with `200` rather than failing because a provider refresh is temporarily unavailable.
+```json
+{"code":"missing_column","message":"The lead ID column is missing. Download a new lead export.","row":null,"column":"id"}
+```
+
+Row is a one-based data-row index, excluding the header. File diagnostic codes:
+`unsupported_export`, `missing_column`, `invalid_row`, `invalid_date`, `invalid_amount`,
+`unsupported_currency`, `conflicting_record`, `account_mismatch`, `timezone_mismatch`,
+`date_range_mismatch`, `missing_contact`, `unknown_source`, `test_submission`, `organic`.
+A missing contact is a warning/unverified submission, not automatically a malformed file.
+No actual contact values, raw lines or provider credentials are returned.
+
+Preview makes no report changes. A ready token is tenant-bound, expires after one
+hour, and binds the reviewed file bytes, metadata and source revision. Replacing or
+removing a file requires previewing the remaining batch again. Cancel needs no endpoint.
+
+Errors: `400 invalid_request` (invalid multipart/metadata), `413 upload_too_large`,
+`415 unsupported_media_type`, `401 unauthenticated`, `403 forbidden`,
+`503 service_unavailable`, `500 internal`. All use the existing envelope:
+
+```json
+{"error":{"code":"upload_too_large","message":"Upload at most 10 CSV files, totaling no more than 25 MiB and 100,000 rows.","request_id":"request-correlation-id"}}
+```
+
+## `POST /api/v1/reporting/imports`
+
+Headers: required bearer authorization, required `Idempotency-Key` UUID, required
+multipart Content-Type. Path/query parameters: None. Request parts:
+
+- `preview_token`: required text returned by a ready preview.
+- `files`: the same file bytes and file order reviewed by that preview.
+
+No metadata override is accepted; the token identifies the reviewed metadata.
+
+Success `202`:
+
+```json
+{
+  "id": "9cde47ab-a726-452c-845d-736483ff11e5",
+  "kind": "leads",
+  "status": "queued",
+  "submitted_at": "2026-10-09T18:10:00Z"
+}
+```
+
+Repeating an accepted request with the same key/content returns the same import ID
+and original acceptance body, including after token expiration. A changed body under
+the same key conflicts. Accepted imports apply all reviewed files or none; previously
+published results remain readable while processing. Upload acceptance does not mean
+Square matching has completed. No Square or Meta connection is needed to accept files. A later spend upload updates
+explicit ad/day records; omitted ads/days do not erase previous imports. Explicit
+zero rows can correct prior nonzero values.
+
+Errors: `400 invalid_request`, `401 unauthenticated`, `403 forbidden`,
+`409 preview_changed` (files/metadata/source changed; review again),
+`409 idempotency_conflict`, `410 preview_expired`, `413 upload_too_large`,
+`415 unsupported_media_type`, `503 service_unavailable`, `500 internal`.
+All use the existing envelope:
+
+```json
+{"error":{"code":"preview_changed","message":"The upload needs to be reviewed again before importing.","request_id":"request-correlation-id"}}
+```
+
+## `GET /api/v1/reporting/imports/{import_id}`
+
+Headers: required bearer authorization. Path: required import UUID. Query: None.
+Request body: None. Responses use `Cache-Control: no-store`.
+
+Success `200`:
+
+```json
+{
+  "id": "9cde47ab-a726-452c-845d-736483ff11e5",
+  "kind": "leads",
+  "status": "succeeded",
+  "submitted_at": "2026-10-09T18:10:00Z",
+  "completed_at": "2026-10-09T18:10:02Z",
+  "files": [{"file_index":0,"filename":"facebook-leads.csv","row_count":120,"start_date":"2026-09-01","end_date":"2026-09-30","period_source":"provided","errors":[],"warnings":[]}],
+  "summary": {"new_records":100,"updated_records":5,"unchanged_records":10,"excluded_records":5,"excluded_by_reason":{"organic":5}},
+  "failure": null
+}
+```
+
+Status: `queued`, `processing`, `succeeded`, `failed`. Completed time is null while
+pending. Failed import has `failure` shaped as
+`{"code":"import_failed","message":"The import could not be completed. Please upload the files again."}`;
+`source_changed` instead asks for a new preview. Failure never exposes internal errors.
+Success refers to imported facts. Square checking/calculation readiness is separately
+visible in source status and dashboard availability, including when Square is absent.
+
+Errors: `400 invalid_request` (malformed UUID), `404 not_found` (also another tenant's
+ID), `401 unauthenticated`, `403 forbidden`, `503 service_unavailable`, `500 internal`.
+All use the existing envelope:
+
+```json
+{"error":{"code":"not_found","message":"The requested resource was not found.","request_id":"request-correlation-id"}}
+```
+
+## `GET /api/v1/dashboard`
+
+Headers: required bearer authorization. Path: None. Optional query `start_date` and
+`end_date`, inclusive YYYY-MM-DD; both supplied or both omitted, start <= end. Omission
+selects the last three completed calendar months in the saved reporting timezone.
+Request body: None. Responses use `Cache-Control: no-store`.
+
+Success `200`:
+
+```json
+{
+  "label": "Results for uploaded leads",
+  "date_range": {"start_date":"2026-07-01","end_date":"2026-09-30","timezone":"America/Denver"},
+  "actual_date_range": {"start_date":"2026-09-01","end_date":"2026-09-30"},
+  "lead_uploaded_periods": [{"start_date":"2026-09-01","end_date":"2026-09-30"}],
+  "spend_uploaded_periods": [],
+  "payments_checked_through": "2026-10-09T18:00:00Z",
+  "results_updated_at": "2026-10-09T18:11:00Z",
+  "leads": {
+    "status":"current","reason":null,
+    "verified_count":100,"converted_count":25,"conversion_rate":0.25,
+    "unverified_submission_count":4,"unverified_reasons":{"missing_contact":4}
+  },
+  "spend": {"status":"unavailable","reason":"not_uploaded","money":null},
+  "revenue": {"status":"current","reason":null,"money":{"amount_minor":750000,"currency":"USD"}},
+  "notes": ["Results describe uploaded leads, not every lead in your Meta account.","Revenue includes gross Square payments collected after those leads; recent leads may still convert."]
+}
+```
+
+This implements the previously unimplemented frontend URL with the approved two-answer
+response; the old frontend Meta-attribution/delivery response shape is superseded.
+
+Group status is `current`, `stale`, or `unavailable`. Reasons: null, `not_uploaded`,
+`timezone_required`, `outside_uploaded_periods`, `processing`,
+`square_connection_required`, `square_reauthorization_required`, `square_refresh_failed`,
+`refresh_overdue`, `mixed_currency`. An unavailable group's counts/money/rate are null;
+a known zero is numeric zero. Rate is a fraction from 0 to 1 or null when no verified
+leads exist. Unverified reason counts use the existing matching service's safe reasons.
+
+`current` means successful processing for the supplied period; it does not mean recent
+Meta data was fetched. Stale values retain their last successful as-of timestamp and lead coverage. While
+new leads await matching, prior values are stale with reason `processing`; do not
+label them as results for the newly imported coverage.
+Spend/revenue are gross USD minor units; non-USD matched receipts make revenue unavailable
+without hiding conversions. Missing spend never blocks leads/revenue. Spend is evaluated
+for the actual lead period shown, never silently compared over a different period.
+
+For an omitted range, `actual_date_range` may be the most recent contiguous uploaded
+lead period within the requested three months; show the shorter range explicitly.
+An explicit range is never silently truncated: incomplete lead coverage makes lead and
+revenue totals unavailable. Spend availability is assessed independently. Uploaded-period
+arrays preserve gaps. An unconfigured report returns nullable timezone and null default
+dates/actual range with `timezone_required`, not dates guessed from the server timezone.
+Payments/results timestamps are null before successful processing. Counts never claim
+that a missing Square match proves there was no payment outside identifiable history.
+
+Errors: `400 invalid_date_range`, `401 unauthenticated`, `403 forbidden`,
+`503 service_unavailable`, `500 internal`; source/credential unavailability is a `200`
+with the group availability above, not an HTTP error. All errors use the existing envelope:
+
+```json
+{"error":{"code":"invalid_date_range","message":"Provide both dates in YYYY-MM-DD format, with the start on or before the end.","request_id":"request-correlation-id"}}
+```
 
 ## Deferred
 
@@ -347,3 +523,14 @@ Foundation error codes continue to apply. Dashboard reads normally return partia
 - Editing unmatched payments or manually attributing them.
 - Refund and net-payment endpoints.
 - Campaign or ad breakdowns.
+
+## Public privacy policy
+
+### `GET /privacy` and `HEAD /privacy`
+
+Authentication: none. Path/query parameters: none. Request body: none.
+
+Response `200`: `Content-Type: text/html; charset=UTF-8`, `Cache-Control: no-cache`.
+GET returns the complete Flywheel privacy policy as readable HTML without JavaScript;
+HEAD returns the same status and headers with no body. The route does not query the
+database or connected providers.

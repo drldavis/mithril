@@ -173,3 +173,33 @@ func testStaticDir(t *testing.T) string {
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
+
+func TestPrivacyPolicyIsPublicAndIndependentOfDatabaseHealth(t *testing.T) {
+	router, err := httpapi.New(healthBoundary{err: errors.New("database unavailable")}, testStaticDir(t), discardLogger(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		t.Run(method, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(method, "/privacy", nil))
+			if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/html; charset=UTF-8" {
+				t.Fatalf("privacy response: %d %s", response.Code, response.Header().Get("Content-Type"))
+			}
+			if method == http.MethodHead {
+				if response.Body.Len() != 0 {
+					t.Fatal("HEAD returned a body")
+				}
+				return
+			}
+			for _, content := range []string{"<h1>Privacy policy</h1>", "Flywheel, operated by Dallin Davis", "dallinrldavis@gmail.com", "Retention and deletion", "Meta", "Square"} {
+				if !strings.Contains(response.Body.String(), content) {
+					t.Fatalf("policy missing %q", content)
+				}
+			}
+			if strings.Contains(response.Body.String(), "<script") {
+				t.Fatal("public policy should not require the frontend application")
+			}
+		})
+	}
+}

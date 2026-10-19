@@ -113,12 +113,12 @@ describe("Development reporting HTTP boundary", () => {
     const summary = await (
       await respond(request(`/api/v1/dashboard?${range}`))
     ).json();
-    expect(summary.meta.spend).toEqual({
+    expect(summary.spend.money).toEqual({
       amount_minor: 240000,
       currency: "USD",
     });
-    expect(summary.meta.roas).toBe(3.25);
-    expect(summary.square.coverage_percent).toBe(85.95);
+    expect(summary.leads.conversion_rate).toBe(0.25);
+    expect(summary.revenue.money.amount_minor).toBe(780000);
     let cursor: string | null = null;
     const issues: {
       id: string;
@@ -136,10 +136,10 @@ describe("Development reporting HTTP boundary", () => {
       issues.push(...page.issues);
       cursor = page.next_cursor;
     } while (cursor);
-    expect(issues).toHaveLength(summary.square.unmatched_payment_count);
+    expect(issues).toHaveLength(10);
     expect(new Set(issues.map((row) => row.id)).size).toBe(10);
     expect(issues.reduce((sum, row) => sum + row.amount.amount_minor, 0)).toBe(
-      summary.square.unmatched_payment_value.amount_minor,
+      130000,
     );
     expect(
       issues.every(

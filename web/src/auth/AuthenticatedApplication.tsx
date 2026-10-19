@@ -7,7 +7,17 @@ export default function AuthenticatedApplication() {
     throw new Error("VITE_CLERK_PUBLISHABLE_KEY is required");
   }
   return (
-    <ClerkProvider publishableKey={publishableKey}>
+    <ClerkProvider
+      publishableKey={publishableKey}
+      localization={{
+        signIn: {
+          start: {
+            title: "Sign in to Flywheel",
+            subtitle: "Welcome back! Please sign in to continue.",
+          },
+        },
+      }}
+    >
       <ClerkApplication />
     </ClerkProvider>
   );

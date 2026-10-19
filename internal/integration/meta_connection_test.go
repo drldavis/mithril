@@ -25,7 +25,7 @@ func TestMetaConnectionLifecycleThroughHTTP(t *testing.T) {
 	h := newMetaHarness(t, pool)
 	requireMetaJSON(t, h.request("GET", "/api/v1/connections", "").Body.String(), `{
         "square":{"status":"disconnected","merchant_name":null,"last_synced_at":null,"sync_status":"not_started"},
-        "meta":{"status":"disconnected","ad_account":null,"dataset":null,"last_reported_at":null,"reporting_status":"not_started"},
+        "meta":{"status":"disconnected","ad_account":null,"dataset":null,"last_reported_at":null,"reporting_status":"not_started","reporting_reason":null},
         "tracking":{"status":"inactive","started_at":null}}`)
 	initial := h.state()
 	if initial.Meta.Status != "disconnected" || initial.Meta.AdAccount != nil || initial.Meta.Dataset != nil ||
@@ -128,7 +128,7 @@ func TestMetaUserTokenSetsUpDatasetThroughHTTP(t *testing.T) {
 	h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {
 		case "/v25.0/oauth/access_token":
-			if r.Method == http.MethodPost {
+			if r.URL.Query().Get("grant_type") == "fb_exchange_token" {
 				_ = r.ParseForm()
 				if r.Form.Get("grant_type") != "fb_exchange_token" || !strings.HasPrefix(r.Form.Get("fb_exchange_token"), "synthetic-token-user") {
 					t.Error("incorrect long-lived user token exchange")
@@ -616,5 +616,69 @@ func requireMetaJSON(t *testing.T, body, expected string) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("JSON = %s, want %s", body, expected)
+	}
+}
+
+func TestMetaReconnectInspectsExtensionWithoutLifetime(t *testing.T) {
+	pool := migratedPostgres(t)
+	for _, scenario := range []string{"omitted", "zero", "null", "negative", "oversized", "missing token", "invalid token", "wrong subject", "expired", "wrong app", "wrong type", "missing permission"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := newMetaHarness(t, pool)
+			h.connect("initial")
+			before := h.state()
+			inspected := false
+			h.boundary.set(func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path == "/v25.0/oauth/access_token" && r.URL.Query().Get("grant_type") == "fb_exchange_token" {
+					response := map[string]any{"access_token": "synthetic-reconnected-token"}
+					switch scenario {
+					case "zero":
+						response["expires_in"] = 0
+					case "null":
+						response["expires_in"] = nil
+					case "negative":
+						response["expires_in"] = -1
+					case "oversized":
+						response["expires_in"] = int64(3153600001)
+					case "missing token":
+						delete(response, "access_token")
+					}
+					writeMetaJSON(w, response)
+					return true
+				}
+				if r.URL.Path == "/v25.0/debug_token" && r.URL.Query().Get("input_token") == "synthetic-reconnected-token" {
+					inspected = true
+					data := validMetaInspection()
+					data["type"] = "USER"
+					switch scenario {
+					case "invalid token":
+						data["is_valid"] = false
+					case "wrong subject":
+						data["user_id"] = "999999"
+					case "expired":
+						data["expires_at"] = 1
+					case "wrong app":
+						data["app_id"] = "999999"
+					case "wrong type":
+						data["type"] = "SYSTEM_USER"
+					case "missing permission":
+						data["scopes"] = []string{"public_profile"}
+					}
+					writeMetaJSON(w, map[string]any{"data": data})
+					return true
+				}
+				return false
+			})
+			success := scenario == "omitted" || scenario == "zero" || scenario == "null"
+			requireMetaRedirect(t, h.callback(h.authorize(), "reconnect"), success)
+			if success {
+				if !inspected {
+					t.Fatal("accepted token without inspection")
+				}
+				h.rebuild(true)
+				requireMetaStatus(t, h.request("GET", metaBase+"/assets", ""), 200)
+			} else if got := h.state(); !reflect.DeepEqual(got, before) {
+				t.Fatal("failed reconnect changed previous connection")
+			}
+		})
 	}
 }
