@@ -60,7 +60,7 @@ export function LandingPage() {
         </p>
         <section
           aria-label="Example lead outcomes"
-          className="mt-[34px] mb-[25px] rounded-[10px] border border-landing-border bg-landing-panel text-left max-[620px]:mt-[27px]"
+          className="mt-[34px] mb-10 rounded-[10px] border border-landing-border bg-landing-panel text-left max-[620px]:mt-[27px]"
         >
           <div className="flex flex-wrap justify-between gap-3 border-b border-landing-border px-[23px] py-[17px] text-[12px] text-landing-muted max-[620px]:px-5 max-[620px]:py-[14px]">
             <strong className="font-medium text-landing-text">
@@ -115,23 +115,6 @@ export function LandingPage() {
             ))}
           </dl>
         </section>
-        <div className="mb-[26px] flex flex-wrap items-center justify-center gap-[13px] text-[13px] text-landing-muted max-[620px]:gap-[9px] max-[620px]:text-[12px]">
-          <span>Upload Meta data</span>
-          <span
-            aria-hidden="true"
-            className="font-semibold text-landing-primary"
-          >
-            →
-          </span>
-          <span>Connect Square</span>
-          <span
-            aria-hidden="true"
-            className="font-semibold text-landing-primary"
-          >
-            →
-          </span>
-          <span>See your results</span>
-        </div>
         <form
           className="mx-auto max-w-[520px] text-left"
           onSubmit={handleSubmit}
@@ -139,9 +122,9 @@ export function LandingPage() {
             if (status !== "saving") setStatus("idle");
           }}
         >
-          <p className="mb-[18px] text-center text-landing-muted">
-            Flywheel is coming soon. Be the first to know when it’s ready.
-          </p>
+          <h2 className="mb-4 text-center text-[24px] font-semibold text-landing-text">
+            Get notified when Flywheel launches.
+          </h2>
           <label htmlFor="signup-email" className="mb-[7px] block text-[12px]">
             Email address
           </label>
@@ -156,7 +139,7 @@ export function LandingPage() {
               maxLength={254}
               disabled={status === "saving"}
               aria-describedby="signup-note"
-              className="min-w-0 flex-1 rounded-md border-landing-border bg-landing-panel px-[14px] py-3 text-[16px] leading-[1.4] text-landing-text placeholder:text-landing-muted focus-visible:outline-landing-primary"
+              className="min-w-0 flex-1 rounded-md border-landing-border bg-landing-panel px-[14px] py-3 text-[16px] leading-[1.4] text-landing-text placeholder:text-landing-muted focus:border-landing-primary focus-visible:outline-landing-primary"
             />
             <button
               type="submit"
