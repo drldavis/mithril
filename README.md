@@ -1,6 +1,6 @@
 # Mithril
 
-Mithril connects completed Square payments to Meta and reports attributed revenue. This repository contains one React/Vite frontend and one Go service that serves both the frontend and the JSON API.
+Mithril (Flywheel) matches uploaded Facebook/Instagram Instant Form leads to Square customers and compares Instant Form ad spend with matched customers’ gross receipts. Square collection is automatic; lead and spend inputs are original CSV exports. Meta OAuth and conversion-event delivery are not required for this release. This repository contains one React/Vite frontend and one Go service that serves both the frontend and the JSON API.
 
 ## Local development
 
@@ -16,47 +16,45 @@ Requirements: Go 1.25.11+, Node.js 24+, npm, Docker, and sqlc 1.30.0.
 The Vite server runs at `http://localhost:5173` and proxies `/api` and `/health` to Go on port 8080.
 The Go executables and Vite load `.env.local` directly for local development. Existing process environment variables take precedence over values in that file. Docker Compose receives the same file explicitly through its Make targets.
 
-## Frontend development with HTTP mocks
+## Reporting and frontend development
 
-Run `npm run dev:mock --prefix web` to preview provider connections, Overview, and payment review without running Go or PostgreSQL. Open the local URL printed by Vite and sign in through the real Clerk development instance. The existing Clerk publishable key in the root `.env.local` and a user with exactly one Organization membership are still required. This mode does not provide a fake login or bypass the organization gate.
+The backend implements the Data upload workflow, source/import status, and
+`GET /api/v1/dashboard`. Run the real Go backend and ordinary
+`npm run dev --prefix web` to exercise CSV preview, confirmation, worker recovery,
+and Square matching. See [the MVP contract](docs/mvp.md), [API](docs/api.md), and
+[release and pilot validation](docs/validation.md#uploaded-report-release-and-pilot-checklist).
 
-The Vite development server responds to application HTTP requests with synthetic Pineapple Carpet Cleaning data, including `/api/v1/me`. Provider authorization navigates back to the local Connections page using a simulated success URL; no Square or Meta credentials are requested. Selecting an ad account updates the synthetic connection for that server session. The UI and Effect clients use the same requests and runtime decoding as the real backend.
+Overview defaults to the last three completed calendar months in the saved ad-account
+timezone. The default can use a shorter contiguous uploaded period; explicit date gaps
+remain unavailable. Conversion, spend, and gross receipts have independent availability.
+Results are observed contact matches, not Meta attribution or a claim of causation.
 
-The merged backend implements `/me` and all connection endpoints. Dashboard and payment-issue projections are still pending. To develop against **live connections with synthetic reporting**, start the Go backend and run `npm run dev:reporting-mock --prefix web`. This explicit mode intercepts only `/api/v1/dashboard` and `/api/v1/payment-issues`; `/me`, connection reads, authorization, assets, and selection go to `VITE_API_ORIGIN`, including real errors. Reporting fixtures are independent of live connection state and must not be treated as actual business results. Ordinary `npm run dev --prefix web` uses the real backend for every request.
+`npm run dev:mock --prefix web` previews synthetic reporting and connection responses
+without Go or PostgreSQL. It still requires real Clerk development sign-in and exactly
+one Organization membership. It does not implement import preview/acceptance, so it
+cannot verify the upload workflow. Legacy Meta connection and payment-issue fixtures
+remain for compatibility; they do not define the current product screens.
 
-Meta setup follows the current contract: choose an ad account only when several are available, automatically submit the only account, and display the backend-created Flywheel Purchases dataset. Incomplete delivery authorization retries the saved account without another login; inaccessible accounts offer reconnection.
+`npm run dev:reporting-mock --prefix web` intercepts only `/api/v1/dashboard` and the
+legacy `/api/v1/payment-issues` route. All other requests, including upload/source
+requests and connections, reach the real backend at `VITE_API_ORIGIN`. Dashboard
+fixtures are independent of those live requests and must not be used to validate
+an import or actual business results.
 
-Select a scenario before starting either mock server, for example:
+Select a fixture before starting either mode, for example:
 
 ```sh
-MITHRIL_MOCK_SCENARIO=setup npm run dev:mock --prefix web
+MITHRIL_MOCK_SCENARIO=empty npm run dev:mock --prefix web
 ```
 
-| Scenario | Behavior |
-| --- | --- |
-| `current` (default) | Both providers connected, with deterministic freshness and active tracking. |
-| `setup` | Disconnected providers; exercise both authorization returns and Meta selection. |
-| `reauthorization` | Both providers need reconnection. |
-| `empty-assets` | Meta is authorized but has no selectable ad accounts. |
-| `single-account` | Automatically completes setup for the only available ad account. |
-| `delivery-authorization` | Saved dataset setup fails provisioning once; Retry setup succeeds without login. |
-| `provider-unavailable` | The first authorization request fails temporarily; retry succeeds. |
-| `malformed-response` | Connection, dashboard, and payment response decoding fail safely. |
-| `stale` / `square-stale` | One source is stale while the other remains current. |
-| `partial-unavailable` / `square-unavailable` | One source is unavailable while the other remains usable. |
-| `unavailable` | Both reporting sources are unavailable. |
-| `zero-spend` | No ad spend with nonzero attributed revenue; no numeric ROAS. |
-| `empty` | Zero totals and no payment issues. |
-| `delivery-attention` | Three delivery issues, included in completed but not sent value. |
-| `page-error` | The first later payment page fails; retry recovers without losing rows. |
+Available scenarios are defined in `web/mocks/fixtures.ts`. Restart the server to
+reset synthetic state. Mock state is shared by tabs using that loopback server;
+Clerk requests are never mocked. Production has no fallback to fixtures, and builds
+using `--mode mock` or `--mode reporting-mock` are rejected.
 
-Restart the server to reset synthetic changes or select a different scenario. This is local, synthetic data shared by browser tabs using that mock server; it is not a tenant authorization service. The server binds to loopback. Real Clerk requests are never mocked.
-
-Overview defaults to the last 30 completed calendar days in the selected Meta account timezone, or the browser timezone when unavailable. Applied dates stay in the URL. Custom dates affect reporting only after Apply. Payment review uses the same dates and the reporting timezone; direct entry loads that context, with explicitly labeled UTC on failure. Money is formatted using each currency's minor-unit precision. Meta attribution and Square coverage are independent measurements.
-
-Reporting fixtures scale money deterministically to the inclusive date range and place payment completion timestamps within it. The 30-day `current` fixture matches the contract's sample totals. Mock pagination returns up to five rows per page (within the requested limit), so ten unmatched payments exercise Load more. Restarting resets the one-time `page-error` failure. These behaviors remain entirely at the development HTTP boundary.
-
-Use `npm run dev --prefix web` to return to the real API proxy. Mock behavior exists only in the explicitly selected Vite development mode; production has no fallback to fixtures. Builds using `--mode mock` or `--mode reporting-mock` are rejected. Run `npm run verify:mock-boundary --prefix web` to verify production artifact exclusion, mock-build rejection, explicit full/reporting-only mock responses, live connection passthrough, and propagation of an ordinary backend failure without fixtures. The check creates temporary output and loopback servers and cleans them up afterward.
+Run `npm run verify:mock-boundary --prefix web` to check production artifact exclusion,
+mock-build rejection, explicit mock responses, connection passthrough, and propagation
+of ordinary backend failures. The check cleans up its temporary output and servers.
 
 ## Worktrunk
 
@@ -133,13 +131,14 @@ The supervised poller runs at startup and hourly, discovers every location (incl
 
 Payment completion is immutable: use Square's card capture timestamp when available; otherwise freeze `updated_at` from the first observed `COMPLETED` response as the approved estimate. That estimate can be later than actual completion and affect tracking inclusion, reporting dates, and the seven-day customer deadline. Amounts use `amount_money` integer minor units and currency; tips/total fields and refunds do not change that convention.
 
-Only minimal payment facts and eligibility are durable. The backend retrieves the current Payment and Customer for pending/waiting checks and delivery preparation; email, phone, hashes, customer IDs, and full provider objects are never persisted. Proven missing contacts wait for seven days, then become unmatched. Lookup failures remain pending, including after the deadline. A later canonical Payment update can reconsider unmatched records; Customer-only changes after the deadline are not independently polled.
+The ordinary ingestion/delivery path persists minimal payment facts and eligibility, retrieving the current Payment and Customer for pending/waiting checks and delivery preparation. The reporting path also retains encrypted customer contact evidence and payment timing evidence for historical matching; see `docs/mvp.md`. Full provider objects are not retained. Proven missing contacts wait for seven days, then become unmatched. Lookup failures remain pending, including after the deadline. A later canonical Payment update can reconsider unmatched records; Customer-only changes after the deadline are not independently polled.
 
-The server-only `SquareService` exposes `ListPayments`, `GetPayment`, and `PreparePayment` for later consumers. `PreparePayment` returns transient contacts only after checking current eligibility. Connecting Square leaves tracking inactive. A future operational pilot caller can use `PrepareTestPayment` for one controlled payment while inactive, then `ActivateTracking` to set the prospective start once. This project adds neither an activation CLI/browser endpoint nor Meta delivery, reporting, or aggregation. Automated tests use disposable PostgreSQL and a simulated Square network; real seller authorization remains a separate configured Sandbox acceptance check.
+The server-only `SquareService` exposes `ListPayments`, `GetPayment`, and `PreparePayment` for later consumers. `PreparePayment` returns transient contacts only after checking current eligibility. Connecting Square leaves tracking inactive. A separate future delivery caller could use `PrepareTestPayment` for one controlled payment while inactive, then `ActivateTracking` to set the prospective start once. There is no activation CLI/browser endpoint or Meta event delivery. Uploaded reporting runs independently, retains historical rows as `reporting_only`, and never activates tracking. Automated tests use disposable PostgreSQL and a simulated Square network; production seller authorization and populated reconciliation require the live checks in `docs/validation.md`.
 
-## Meta connection setup
+## Optional legacy Meta connection setup
 
-The backend uses a user-token Facebook Login for Business configuration and
+Uploaded reporting does not use Meta credentials or require Meta app publication.
+The preserved connection backend uses a user-token Facebook Login for Business configuration and
 Meta's Business On Behalf Of API. Set `META_APP_ID`, `META_APP_SECRET`,
 `META_LOGIN_CONFIG_ID`, `META_PARTNER_BUSINESS_ID` (the portfolio that owns the
 app), `META_PARTNER_SYSTEM_USER_TOKEN` (an admin system-user token from that
