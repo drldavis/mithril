@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import flywheelMark from "../assets/flywheel-mark.svg";
 
 export function LandingPage() {
   const [status, setStatus] = useState<"idle" | "saving" | "success" | "error">(
@@ -38,12 +39,7 @@ export function LandingPage() {
   return (
     <div className="landing-page flex min-h-dvh flex-col font-sans text-[14px] leading-normal text-landing-text scheme-light">
       <header className="mx-auto flex w-full max-w-[1024px] shrink-0 items-center gap-[10px] px-[34px] py-[26px] text-[22px] font-[650] tracking-[-0.055em] text-landing-primary max-[620px]:p-[22px]">
-        <span
-          aria-hidden="true"
-          className="inline-grid size-[29px] place-items-center rounded-full bg-landing-primary text-[21px] tracking-normal text-white"
-        >
-          ↻
-        </span>
+        <img src={flywheelMark} alt="" className="size-[29px] shrink-0" />
         <span>Flywheel</span>
       </header>
       <main className="mx-auto my-auto w-full max-w-[880px] shrink-0 px-8 py-11 text-center max-[620px]:px-5 max-[620px]:py-[30px]">
