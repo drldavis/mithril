@@ -32,11 +32,15 @@ type integrationSigningKeySource struct {
 	keys map[string]*clerk.JSONWebKey
 }
 
-func (source *integrationSigningKeySource) SigningKey(_ context.Context, keyID string) (*clerk.JSONWebKey, error) {
+func (source *integrationSigningKeySource) SigningKeys(_ context.Context) ([]*clerk.JSONWebKey, error) {
 	if source.err != nil {
 		return nil, source.err
 	}
-	return source.keys[keyID], nil
+	keys := make([]*clerk.JSONWebKey, 0, len(source.keys))
+	for _, key := range source.keys {
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
 
 type meBody struct {

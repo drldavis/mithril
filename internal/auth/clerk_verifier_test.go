@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,73 +17,25 @@ import (
 )
 
 type signingKeySource struct {
-	calls  int
-	err    error
-	keys   map[string]*clerk.JSONWebKey
-	lookup func(context.Context, string) (*clerk.JSONWebKey, error)
+	calls atomic.Int64
+	err   error
+	keys  map[string]*clerk.JSONWebKey
+	fetch func(context.Context) ([]*clerk.JSONWebKey, error)
 }
 
-func (source *signingKeySource) SigningKey(ctx context.Context, keyID string) (*clerk.JSONWebKey, error) {
-	source.calls++
-	if source.lookup != nil {
-		return source.lookup(ctx, keyID)
+func (source *signingKeySource) SigningKeys(ctx context.Context) ([]*clerk.JSONWebKey, error) {
+	source.calls.Add(1)
+	if source.fetch != nil {
+		return source.fetch(ctx)
 	}
 	if source.err != nil {
 		return nil, source.err
 	}
-	return source.keys[keyID], nil
-}
-
-func TestClerkVerifierDoesNotBlockCachedKeysDuringAnotherKeyLookup(t *testing.T) {
-	now := time.Date(2026, time.September, 23, 12, 0, 0, 0, time.UTC)
-	privateKey := generateRSAKey(t)
-	lookupStarted := make(chan struct{})
-	releaseLookup := make(chan struct{})
-	source := &signingKeySource{}
-	source.lookup = func(ctx context.Context, keyID string) (*clerk.JSONWebKey, error) {
-		if keyID == "trusted" {
-			return publicJWK("trusted", privateKey), nil
-		}
-		close(lookupStarted)
-		select {
-		case <-releaseLookup:
-			return nil, auth.ErrSigningKeyNotFound
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	keys := make([]*clerk.JSONWebKey, 0, len(source.keys))
+	for _, key := range source.keys {
+		keys = append(keys, key)
 	}
-	verifier := auth.NewClerkVerifierWithSource(source, &testClock{now: now}, time.Hour)
-	trustedToken := signedToken(t, privateKey, "trusted", now.Add(time.Hour), "user_123", "org_123")
-	unknownToken := signedToken(t, privateKey, "unknown", now.Add(time.Hour), "user_123", "org_123")
-	if _, err := verifier.Verify(context.Background(), trustedToken); err != nil {
-		t.Fatalf("prime cached key: %v", err)
-	}
-
-	unknownResult := make(chan error, 1)
-	go func() {
-		_, err := verifier.Verify(context.Background(), unknownToken)
-		unknownResult <- err
-	}()
-	<-lookupStarted
-
-	cachedResult := make(chan error, 1)
-	go func() {
-		_, err := verifier.Verify(context.Background(), trustedToken)
-		cachedResult <- err
-	}()
-	select {
-	case err := <-cachedResult:
-		if err != nil {
-			t.Fatalf("verify cached key: %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("cached-key verification blocked on an unrelated key lookup")
-	}
-
-	close(releaseLookup)
-	if err := <-unknownResult; !errors.Is(err, auth.ErrInvalidToken) {
-		t.Fatalf("unknown-key Verify() error = %v, want ErrInvalidToken", err)
-	}
+	return keys, nil
 }
 
 type testClock struct{ now time.Time }
@@ -181,8 +135,8 @@ func TestClerkVerifierRejectsMalformedTokenWithoutLookingUpAKey(t *testing.T) {
 	if !errors.Is(err, auth.ErrInvalidToken) {
 		t.Fatalf("Verify() error = %v, want ErrInvalidToken", err)
 	}
-	if source.calls != 0 {
-		t.Fatalf("SigningKey() calls = %d, want 0", source.calls)
+	if source.calls.Load() != 0 {
+		t.Fatalf("SigningKey() calls = %d, want 0", source.calls.Load())
 	}
 }
 
@@ -201,16 +155,255 @@ func TestClerkVerifierCachesSigningKeyUntilTTLExpires(t *testing.T) {
 			t.Fatalf("Verify() error = %v", err)
 		}
 	}
-	if source.calls != 1 {
-		t.Fatalf("SigningKey() calls = %d, want 1", source.calls)
+	if source.calls.Load() != 1 {
+		t.Fatalf("SigningKey() calls = %d, want 1", source.calls.Load())
 	}
 
 	clock.now = now.Add(time.Hour)
 	if _, err := verifier.Verify(context.Background(), token); err != nil {
 		t.Fatalf("Verify() after cache expiry error = %v", err)
 	}
-	if source.calls != 2 {
-		t.Fatalf("SigningKey() calls = %d, want 2", source.calls)
+	if source.calls.Load() != 2 {
+		t.Fatalf("SigningKey() calls = %d, want 2", source.calls.Load())
+	}
+}
+
+func TestClerkVerifierBoundsUnknownKeyRefreshes(t *testing.T) {
+	now := time.Date(2026, time.September, 23, 12, 0, 0, 0, time.UTC)
+	key := generateRSAKey(t)
+	source := &signingKeySource{keys: map[string]*clerk.JSONWebKey{"trusted": publicJWK("trusted", key)}}
+	verifier := auth.NewClerkVerifierWithSource(source, &testClock{now: now}, time.Hour)
+	for i := range 12 {
+		token := signedToken(t, key, fmt.Sprintf("unknown-%d", i/2), now.Add(time.Hour), "user_123", "org_123")
+		if _, err := verifier.Verify(context.Background(), token); !errors.Is(err, auth.ErrInvalidToken) {
+			t.Fatalf("Verify() = %v, want invalid token", err)
+		}
+	}
+	if source.calls.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1", source.calls.Load())
+	}
+}
+
+func TestClerkVerifierCachesCompleteKeysetAndRefreshesRotation(t *testing.T) {
+	now := time.Now()
+	clock := &testClock{now: now}
+	key := generateRSAKey(t)
+	source := &signingKeySource{keys: map[string]*clerk.JSONWebKey{
+		"first": publicJWK("first", key), "second": publicJWK("second", key),
+	}}
+	verifier := auth.NewClerkVerifierWithSource(source, clock, time.Hour)
+	verify := func(id string, want error) {
+		t.Helper()
+		token := signedToken(t, key, id, now.Add(3*time.Hour), "user", "org")
+		if _, err := verifier.Verify(context.Background(), token); !errors.Is(err, want) {
+			t.Fatalf("Verify(%s) = %v, want %v", id, err, want)
+		}
+	}
+	verify("first", nil)
+	verify("second", nil)
+	if source.calls.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1", source.calls.Load())
+	}
+	source.keys = map[string]*clerk.JSONWebKey{"rotated": publicJWK("rotated", key)}
+	clock.now = now.Add(59 * time.Second)
+	verify("rotated", auth.ErrInvalidToken)
+	if source.calls.Load() != 1 {
+		t.Fatal("rotation refreshed before cooldown")
+	}
+	clock.now = now.Add(time.Minute)
+	verify("rotated", nil)
+	verify("first", auth.ErrInvalidToken)
+	if source.calls.Load() != 2 {
+		t.Fatalf("provider requests = %d, want 2", source.calls.Load())
+	}
+}
+
+func TestClerkVerifierBoundsProviderFailureRetries(t *testing.T) {
+	now := time.Now()
+	clock := &testClock{now: now}
+	key := generateRSAKey(t)
+	source := &signingKeySource{err: errors.New("provider offline")}
+	verifier := auth.NewClerkVerifierWithSource(source, clock, time.Hour)
+	token := signedToken(t, key, "trusted", now.Add(time.Hour), "user", "org")
+	for range 10 {
+		if _, err := verifier.Verify(context.Background(), token); !errors.Is(err, auth.ErrVerificationUnavailable) {
+			t.Fatalf("Verify() = %v", err)
+		}
+	}
+	if source.calls.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1", source.calls.Load())
+	}
+	clock.now = now.Add(time.Minute)
+	source.err = nil
+	source.keys = map[string]*clerk.JSONWebKey{"trusted": publicJWK("trusted", key)}
+	if _, err := verifier.Verify(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	if source.calls.Load() != 2 {
+		t.Fatalf("provider requests = %d, want 2", source.calls.Load())
+	}
+}
+
+func TestClerkVerifierSharesRefreshDespiteCallerCancellation(t *testing.T) {
+	now := time.Now()
+	key := generateRSAKey(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	source := &signingKeySource{fetch: func(ctx context.Context) ([]*clerk.JSONWebKey, error) {
+		close(started)
+		select {
+		case <-release:
+			return []*clerk.JSONWebKey{publicJWK("trusted", key)}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}}
+	verifier := auth.NewClerkVerifierWithSource(source, &testClock{now: now}, time.Hour)
+	token := signedToken(t, key, "trusted", now.Add(time.Hour), "user", "org")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	leader := make(chan error, 1)
+	go func() { _, err := verifier.Verify(ctx, token); leader <- err }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not start")
+	}
+	cancel()
+	select {
+	case err := <-leader:
+		if !errors.Is(err, auth.ErrVerificationUnavailable) {
+			t.Fatalf("canceled Verify() = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled caller blocked")
+	}
+	results := make(chan error, 20)
+	for i := range 20 {
+		unknown := signedToken(t, key, fmt.Sprintf("unknown-%d", i), now.Add(time.Hour), "user", "org")
+		go func() {
+			waiterCtx, cancelWaiter := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancelWaiter()
+			_, err := verifier.Verify(waiterCtx, unknown)
+			results <- err
+		}()
+	}
+	for range 20 {
+		if err := <-results; !errors.Is(err, auth.ErrVerificationUnavailable) {
+			t.Fatalf("canceled waiter = %v", err)
+		}
+	}
+	if source.calls.Load() != 1 {
+		t.Fatalf("concurrent provider requests = %d, want 1", source.calls.Load())
+	}
+	for range 20 {
+		go func() { _, err := verifier.Verify(context.Background(), token); results <- err }()
+	}
+	close(release)
+	for range 20 {
+		if err := <-results; err != nil {
+			t.Fatalf("shared Verify() = %v", err)
+		}
+	}
+	if source.calls.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1", source.calls.Load())
+	}
+}
+
+func TestClerkVerifierDoesNotBlockCachedKeysDuringRefresh(t *testing.T) {
+	now := time.Now()
+	clock := &testClock{now: now}
+	key := generateRSAKey(t)
+	source := &signingKeySource{keys: map[string]*clerk.JSONWebKey{"trusted": publicJWK("trusted", key)}}
+	verifier := auth.NewClerkVerifierWithSource(source, clock, time.Hour)
+	trusted := signedToken(t, key, "trusted", now.Add(time.Hour), "user", "org")
+	if _, err := verifier.Verify(context.Background(), trusted); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = now.Add(time.Minute)
+	started, release := make(chan struct{}), make(chan struct{})
+	source.fetch = func(ctx context.Context) ([]*clerk.JSONWebKey, error) {
+		close(started)
+		select {
+		case <-release:
+			return nil, errors.New("provider offline")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	unknown := signedToken(t, key, "unknown", now.Add(time.Hour), "user", "org")
+	result := make(chan error, 1)
+	go func() { _, err := verifier.Verify(context.Background(), unknown); result <- err }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not start")
+	}
+	cached := make(chan error, 1)
+	go func() { _, err := verifier.Verify(context.Background(), trusted); cached <- err }()
+	select {
+	case err := <-cached:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cached verification blocked")
+	}
+	close(release)
+	if err := <-result; !errors.Is(err, auth.ErrVerificationUnavailable) {
+		t.Fatalf("refresh failure = %v", err)
+	}
+	if _, err := verifier.Verify(context.Background(), trusted); err != nil {
+		t.Fatalf("cached key after failed refresh: %v", err)
+	}
+}
+
+func TestClerkVerifierTimesOutRefreshAndBoundsRetries(t *testing.T) {
+	now := time.Now()
+	key := generateRSAKey(t)
+	source := &signingKeySource{fetch: func(ctx context.Context) ([]*clerk.JSONWebKey, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	verifier := auth.NewClerkVerifierWithSource(source, &testClock{now: now}, time.Hour)
+	token := signedToken(t, key, "trusted", now.Add(time.Hour), "user", "org")
+	result := make(chan error, 1)
+	go func() { _, err := verifier.Verify(context.Background(), token); result <- err }()
+	select {
+	case err := <-result:
+		if !errors.Is(err, auth.ErrVerificationUnavailable) {
+			t.Fatalf("timed out Verify() = %v", err)
+		}
+	case <-time.After(7 * time.Second):
+		t.Fatal("refresh exceeded five-second timeout")
+	}
+	if _, err := verifier.Verify(context.Background(), token); !errors.Is(err, auth.ErrVerificationUnavailable) {
+		t.Fatalf("retry Verify() = %v", err)
+	}
+	if source.calls.Load() != 1 {
+		t.Fatalf("provider requests = %d, want 1", source.calls.Load())
+	}
+}
+
+func TestClerkVerifierRejectsExpiredCachedKeyDuringProviderFailure(t *testing.T) {
+	now := time.Now()
+	clock := &testClock{now: now}
+	key := generateRSAKey(t)
+	source := &signingKeySource{keys: map[string]*clerk.JSONWebKey{"trusted": publicJWK("trusted", key)}}
+	verifier := auth.NewClerkVerifierWithSource(source, clock, time.Hour)
+	token := signedToken(t, key, "trusted", now.Add(3*time.Hour), "user", "org")
+	if _, err := verifier.Verify(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = now.Add(time.Hour)
+	source.err = errors.New("provider offline")
+	for range 2 {
+		if _, err := verifier.Verify(context.Background(), token); !errors.Is(err, auth.ErrVerificationUnavailable) {
+			t.Fatalf("expired cached Verify() = %v", err)
+		}
+	}
+	if source.calls.Load() != 2 {
+		t.Fatalf("provider requests = %d, want 2", source.calls.Load())
 	}
 }
 

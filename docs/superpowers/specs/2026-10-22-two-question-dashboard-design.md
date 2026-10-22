@@ -102,7 +102,21 @@ Update SQL query sources and regenerate generated Go code when retiring store in
 
 Preserve applied migration history, existing records, and working credentials. Source-code cleanup does not authorize dropping stored customer/upload data or rewriting applied migrations. Inert historical schema may remain for compatibility without retaining a runnable upload product. Any necessary schema change uses a forward migration. Preserve unrelated existing local edits and artifacts; do not bulk-delete untracked `output/` or `sites/` directories.
 
-The earlier auth-cache and HTTP-timeout review findings are separate from this product rebuild unless a touched path requires them; do not expand this scope with unrelated repairs.
+## Accepted review follow-ups
+
+The user added the Clerk signing-key cache fix to this scope on 2026-10-22 and requested a separate implementation agent with fresh context. Implement and verify it independently of the dashboard work:
+
+- Cache Clerk's complete public signing-key set rather than caching only successful individual key lookups.
+- Bound refresh frequency so repeated or varying unknown token key IDs cannot cause one provider request per authentication attempt. Bound retries after provider failures as well.
+- Coalesce concurrent refreshes, preserve normal signature/claim verification and error classification, and allow legitimate signing-key rotation through bounded refreshes.
+- Keep valid cached-key verification responsive during refresh; respect request cancellation without leaving refreshes permanently blocked.
+- Verify behavior through the public verifier with clock/network boundary doubles, including unknown IDs, concurrent requests, rotation, provider failures, and cancellation. Run focused tests and the race detector.
+
+Resolve the broken production dashboard destination through the new dashboard API and route tests. Include the unused authorization component, credential dependency fields, and date formatter in rebuild cleanup unless the new frontend uses them.
+
+Investigate the separate HTTP-server timeout concern against Railway's ingress guarantees before deciding whether an application timeout change is necessary. Record the evidence and any remaining deployment uncertainty; it is not yet a confirmed vulnerability or an approved arbitrary timeout policy.
+
+Investigation (2026-10-22): [Railway's networking specifications](https://docs.railway.com/networking/public-networking/specs-and-limits) document a 60-second idle limit for HTTP/1.1 connections between requests, a five-minute body-upload limit, and request duration/inactivity limits. They do not specify an origin-server header-read deadline or guarantee upstream request buffering. Repository HTTP setup configures shutdown deadlines but no header/read/idle deadlines. Conclusion: public-edge connections are not wholly unbounded, but origin protection is not established by these docs. Keep this as a deployment verification item; do not present it as a demonstrated production exploit. Review an application-level header-read/idle timeout policy during server composition planning if that guarantee cannot be established.
 
 ## Documentation
 
@@ -128,4 +142,4 @@ Provider network behavior in automated tests uses boundary doubles; tests do not
 
 ## Review handoff
 
-After written-spec approval, produce an implementation plan with explicit tasks for reporting semantics/recomputation, API composition, frontend/theme, obsolete-path removal, documentation, and verification. Build on the current on-disk work without committing unrelated changes.
+After written-spec approval, produce an implementation plan with explicit tasks for reporting semantics/recomputation, API composition, frontend/theme, obsolete-path removal, documentation, and verification. Track the separately authorized Clerk cache implementation and the timeout investigation alongside that plan. Build on the current on-disk work without committing unrelated changes.
