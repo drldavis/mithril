@@ -1,5 +1,9 @@
 # Meta report fixture provenance
 
+`leads-center.csv` reproduces the English headers and timestamp format in a
+user-provided Leads Center UTF-8 BOM/comma export reviewed on 2026-10-22. All
+contacts and names are synthetic. The original file remains outside the repository.
+
 `organic-leads.csv` reproduces the UTF-16 little-endian BOM/tab encoding and English
 headers downloaded from the authorized test Page on 2026-10-10. All identifiers,
 contact values and names below are synthetic replacements. It is not a populated

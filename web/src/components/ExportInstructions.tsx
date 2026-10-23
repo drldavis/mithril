@@ -5,34 +5,48 @@ export function ExportInstructions({ kind }: { readonly kind: ImportKind }) {
       <summary>
         How to export {kind === "leads" ? "Facebook leads" : "ad spend"}
       </summary>
+      {kind === "leads" && (
+        <p>
+          Upload an English CSV from Leads Center or Instant Forms. Leads Center
+          exports use the Source column to identify paid leads and the ad
+          account timezone you select for their dates. Only paid leads are
+          included.
+        </p>
+      )}
       {kind === "leads" ? (
-        <ol>
-          <li>
-            Open the{" "}
-            <a
-              href="https://business.facebook.com/latest/instant_forms/forms"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Instant Forms library (opens in a new tab)
-            </a>
-            . If prompted, select the Facebook Page used by your ads.
-          </li>
-          <li>
-            To find it from Meta Business Suite, open the ☰ menu or All tools,
-            then look for Instant Forms under Advertise. It may not appear in
-            the main sidebar on Meta’s advertising home screen.
-          </li>
-          <li>Choose a form used by your Facebook or Instagram ads.</li>
-          <li>
-            Choose Download, then Download by date range. Select your reporting
-            period and download the CSV.
-          </li>
-          <li>
-            Repeat for every relevant form. Keep the original files and upload
-            them together below.
-          </li>
-        </ol>
+        <>
+          <p>
+            Already have a Leads Center CSV? Upload it below. To download an
+            Instant Forms CSV:
+          </p>
+          <ol>
+            <li>
+              Open the{" "}
+              <a
+                href="https://business.facebook.com/latest/instant_forms/forms"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Instant Forms library (opens in a new tab)
+              </a>
+              . If prompted, select the Facebook Page used by your ads.
+            </li>
+            <li>
+              To find it from Meta Business Suite, open the ☰ menu or All
+              tools, then look for Instant Forms under Advertise. It may not
+              appear in the main sidebar on Meta’s advertising home screen.
+            </li>
+            <li>Choose a form used by your Facebook or Instagram ads.</li>
+            <li>
+              Choose Download, then Download by date range. Select your
+              reporting period and download the CSV.
+            </li>
+            <li>
+              Repeat for every relevant form. Keep the original files and upload
+              them together below.
+            </li>
+          </ol>
+        </>
       ) : (
         <ol>
           <li>
@@ -62,9 +76,8 @@ export function ExportInstructions({ kind }: { readonly kind: ImportKind }) {
       </p>
       {kind === "leads" ? (
         <p>
-          Meta only allows lead downloads for the last 90 days. Flywheel cannot
-          reconstruct older leads you did not save. Organic submissions are
-          excluded.
+          Instant Forms downloads are limited to the last 90 days. Flywheel
+          cannot reconstruct older leads you did not save.
         </p>
       ) : (
         <p>

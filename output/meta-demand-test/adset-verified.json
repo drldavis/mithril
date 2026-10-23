@@ -1,0 +1,66 @@
+{
+  "id": "120250570858640378",
+  "name": "US | Home services, cleaning focus | Owners | Facebook Feed",
+  "campaign_id": "120250570832200378",
+  "status": "PAUSED",
+  "effective_status": "PAUSED",
+  "lifetime_budget": "3000",
+  "budget_remaining": "3000",
+  "start_time": "2026-10-19T14:47:41-0600",
+  "end_time": "2026-10-22T14:47:41-0600",
+  "optimization_goal": "LINK_CLICKS",
+  "billing_event": "IMPRESSIONS",
+  "targeting": {
+    "age_max": 65,
+    "age_min": 18,
+    "flexible_spec": [
+      {
+        "behaviors": [
+          {
+            "id": "6002714898572",
+            "name": "Small business owners"
+          }
+        ]
+      },
+      {
+        "interests": [
+          {
+            "id": "6003341494051",
+            "name": "Carpet cleaning"
+          },
+          {
+            "id": "6006386074188",
+            "name": "Commercial cleaning"
+          },
+          {
+            "id": "6008193823324",
+            "name": "Cleaning"
+          },
+          {
+            "id": "6803923102411",
+            "name": "Construction services and organizations"
+          }
+        ]
+      }
+    ],
+    "geo_locations": {
+      "countries": [
+        "US"
+      ],
+      "location_types": [
+        "frequently_in",
+        "home",
+        "recent"
+      ]
+    },
+    "targeting_automation": {
+      "advantage_audience": 0
+    },
+    "publisher_platforms": [
+      "facebook"
+    ],
+    "facebook_positions": [
+      "feed"
+    ]
+  }
+}

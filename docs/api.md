@@ -1,6 +1,6 @@
 # MVP frontend API contract
 
-Status: uploaded-report release contract.
+Status: approved for parallel frontend and backend implementation.
 
 ## Conventions
 
@@ -217,303 +217,27 @@ Response `200`:
 
 Returns `400 invalid_request` when the ad account ID is malformed, `409 asset_unavailable` when the authenticated Meta connection cannot access the ad account, and `503 provider_unavailable` when Meta is temporarily unavailable during dataset setup. Current Meta permissions and dataset creation and association APIs must be verified during integration design.
 
-## Uploaded reporting
+## Reporting backend boundary
 
-The Data page uses Square plus user-uploaded Meta lead and daily-spend exports. Meta
-connection endpoints above remain for compatibility; no Meta login, dataset, token,
-or provider permission is required by uploaded reporting. `/connections` remains a
-frontend callback alias for Data. The old Meta-attributed-revenue, ROAS and delivery
-screen contracts are superseded.
+This build adds no dashboard or payment-issues HTTP endpoint. The previous draft contracts for Meta-attributed Purchase value, ROAS, and delivery diagnostics are superseded by the two-answer MVP scope.
 
-The dashboard backend consumes `ReportingReadService.Report(ctx, tenantID, query)`;
-it reads saved matching results and independently published spend, without provider
-calls or request-time matching. Use the following HTTP interface from the frontend.
+Future dashboard handlers consume `LeadReportService.Get(ctx, tenantID, LeadReportQuery{StartDate, EndDate})`. It reads saved daily results and spend without provider calls or matching. Dates are inclusive `YYYY-MM-DD`, optional together; invalid dates, one missing date, or reversed ranges return `ErrReportingDateRange`.
 
-## `GET /api/v1/reporting/sources`
+The result includes `Notes` with “Historical reporting uses each ad’s current form settings. Past changes to those settings may affect the results.” whenever a saved report exists. This note also accompanies stale reports. The result contains requested/actual dates, account timezone, verified coverage start, payment `as_of`, last complete time, verified/converted lead counts, nullable conversion rate, unverified submission counts/reasons, spend, and matched gross revenue. Money uses integer minor units and explicit currency. Availability is `current`, `stale`, or `unavailable` for each metric group. Null means unavailable; successful empty coverage returns zero counts/money and null conversion rate. A mixed-currency receipt suppresses revenue rather than combining currencies.
 
-Headers: required `Authorization: Bearer <Clerk session token>`. Tenant comes from
-that session; no tenant parameter is accepted. Path/query parameters: None.
-Request body: None. Responses use `Cache-Control: no-store`.
+The default selects the last three completed account-local months and labels any shorter verified period. Explicit uncovered ranges remain unavailable. Receipts follow the selected lead cohorts through `as_of`, even when completed after the selected calendar range.
 
-Success `200`:
+Connection `meta.reporting_status` is `not_started` before reporting, `failed` when no complete report exists after failure, `stale` after a failed refresh with saved results or after 36 hours, and otherwise `current`. Credential loss retains same-scope saved results as stale. `last_reported_at` is the last successful complete publication for the current scope. `reporting_reason` is nullable: `lead_access_required`, `connection_unavailable`, `source_incomplete`, `refresh_failed`, or `refresh_overdue`. Account/merchant/timezone/currency changes cannot expose the old scope's results.
 
-```json
-{
-  "timezone": "America/Denver",
-  "currency": "USD",
-  "square": {
-    "status": "current",
-    "payments_checked_through": "2026-10-09T18:00:00Z",
-    "reason": null
-  },
-  "leads": {
-    "latest_import": {
-      "id": "9cde47ab-a726-452c-845d-736483ff11e5",
-      "status": "succeeded",
-      "submitted_at": "2026-10-09T17:00:00Z",
-      "completed_at": "2026-10-09T17:01:00Z",
-      "reason": null
-    },
-    "last_successful_import_at": "2026-10-09T17:01:00Z",
-    "uploaded_periods": [{"start_date": "2026-09-01", "end_date": "2026-09-30"}]
-  },
-  "spend": {
-    "latest_import": null,
-    "last_successful_import_at": null,
-    "uploaded_periods": []
-  }
-}
-```
+## Error codes added by the MVP
 
-`timezone` is null before established; currency is always USD. `square.status` is
-`not_started`, `processing`, `current`, `stale`, or `failed`; its timestamp is null
-until reporting history has been successfully checked. Reasons are null or
-`square_connection_required`, `square_reauthorization_required`, `square_refresh_failed`,
-`refresh_overdue`. Ordinary Square connection details/authorization continue to use
-existing `/api/v1/connections` endpoints without a new duplicate contract.
+| HTTP status | Code | Meaning |
+| --- | --- | --- |
+| `409` | `connection_not_ready` | The provider must be connected or reauthorized first. |
+| `409` | `asset_unavailable` | The selected Meta asset is not accessible to the connection. |
+| `503` | `provider_unavailable` | Square or Meta is temporarily unavailable for an operation that requires a live provider call. |
 
-Both upload groups have the same shape. Successful file import and completed Square
-matching are separate: new uploaded coverage may be ahead of the last published
-matching results. Latest-import status is `queued`, `processing`,
-`succeeded`, or `failed`. Dates describe supplied exports, not verified whole-account
-coverage. Preserve gaps; a failed latest attempt does not clear successful periods.
-
-Errors: `401 unauthenticated`, `403 forbidden`, `503 service_unavailable`, `500 internal`.
-Each uses the existing envelope:
-
-```json
-{"error":{"code":"unauthenticated","message":"Authentication is required.","request_id":"request-correlation-id"}}
-```
-
-## `POST /api/v1/reporting/imports/preview`
-
-Headers: required bearer authorization; `Content-Type: multipart/form-data` with
-boundary. Path/query parameters: None. Request parts:
-
-- `kind`: required text, `leads` or `spend`; one kind per batch.
-- `files`: repeated required CSV file parts, 1–10 files, at most 25 MiB total file
-  bytes and 100,000 total data rows. No ZIP or spreadsheet-workbook uploads.
-- `metadata`: optional JSON part, shape below. File indexes are zero-based multipart
-  file order. Missing metadata is detected or returned as required for review.
-  Currency and tenant fields are not accepted.
-
-```json
-{
-  "timezone": "America/Denver",
-  "files": [
-    {"file_index": 0, "start_date": "2026-09-01", "end_date": "2026-09-30"}
-  ]
-}
-```
-
-Timezone must be a valid IANA name. Saved timezone is reused; a conflicting explicit
-value or export timezone is an error, not a silent settings change. Dates must be
-provided together, inclusive YYYY-MM-DD, start <= end. Use actual export metadata
-when present; individual row timestamps do not certify the export period. Caller
-metadata cannot override a contradictory explicit export currency/date/account value.
-
-Success `200` (including files needing correction):
-
-```json
-{
-  "ready": true,
-  "preview_token": "opaque-review-token",
-  "expires_at": "2026-10-09T19:00:00Z",
-  "kind": "leads",
-  "timezone": "America/Denver",
-  "currency": "USD",
-  "required_fields": [],
-  "files": [{
-    "file_index": 0,
-    "filename": "facebook-leads.csv",
-    "row_count": 120,
-    "start_date": "2026-09-01",
-    "end_date": "2026-09-30",
-    "period_source": "provided",
-    "errors": [],
-    "warnings": []
-  }],
-  "summary": {
-    "new_records": 100,
-    "updated_records": 5,
-    "unchanged_records": 10,
-    "excluded_records": 5,
-    "excluded_by_reason": {"organic": 5}
-  }
-}
-```
-
-`ready=false` means at least one blocking error/required field; `preview_token` and
-`expires_at` are null. Unknown dates/timezone/counts are null, never fabricated zero.
-`period_source` is `export`, `provided`, or null. `required_fields` is an array such as
-`["timezone", "files.0.start_date", "files.0.end_date"]`. Counts represent canonical
-submission IDs or ad/day records, not matched people or conversion results. Duplicate
-records in the batch are resolved only when consistent; contradictory same-ID records
-are blocking rather than dependent on file order. Summary counts are null if the batch
-cannot be classified. Explicitly non-USD spend blocks import; no currency prompt.
-
-File errors/warnings have this shape, with safe explanations and no cell values:
-
-```json
-{"code":"missing_column","message":"The lead ID column is missing. Download a new lead export.","row":null,"column":"id"}
-```
-
-Row is a one-based data-row index, excluding the header. File diagnostic codes:
-`unsupported_export`, `missing_column`, `invalid_row`, `invalid_date`, `invalid_amount`,
-`unsupported_currency`, `conflicting_record`, `account_mismatch`, `timezone_mismatch`,
-`date_range_mismatch`, `missing_contact`, `unknown_source`, `test_submission`, `organic`.
-A missing contact is a warning/unverified submission, not automatically a malformed file.
-No actual contact values, raw lines or provider credentials are returned.
-
-Preview makes no report changes. A ready token is tenant-bound, expires after one
-hour, and binds the reviewed file bytes, metadata and source revision. Replacing or
-removing a file requires previewing the remaining batch again. Cancel needs no endpoint.
-
-Errors: `400 invalid_request` (invalid multipart/metadata), `413 upload_too_large`,
-`415 unsupported_media_type`, `401 unauthenticated`, `403 forbidden`,
-`503 service_unavailable`, `500 internal`. All use the existing envelope:
-
-```json
-{"error":{"code":"upload_too_large","message":"Upload at most 10 CSV files, totaling no more than 25 MiB and 100,000 rows.","request_id":"request-correlation-id"}}
-```
-
-## `POST /api/v1/reporting/imports`
-
-Headers: required bearer authorization, required `Idempotency-Key` UUID, required
-multipart Content-Type. Path/query parameters: None. Request parts:
-
-- `preview_token`: required text returned by a ready preview.
-- `files`: the same file bytes and file order reviewed by that preview.
-
-No metadata override is accepted; the token identifies the reviewed metadata.
-
-Success `202`:
-
-```json
-{
-  "id": "9cde47ab-a726-452c-845d-736483ff11e5",
-  "kind": "leads",
-  "status": "queued",
-  "submitted_at": "2026-10-09T18:10:00Z"
-}
-```
-
-Repeating an accepted request with the same key/content returns the same import ID
-and original acceptance body, including after token expiration. A changed body under
-the same key conflicts. Accepted imports apply all reviewed files or none; previously
-published results remain readable while processing. Upload acceptance does not mean
-Square matching has completed. No Square or Meta connection is needed to accept files. A later spend upload updates
-explicit ad/day records; omitted ads/days do not erase previous imports. Explicit
-zero rows can correct prior nonzero values.
-
-Errors: `400 invalid_request`, `401 unauthenticated`, `403 forbidden`,
-`409 preview_changed` (files/metadata/source changed; review again),
-`409 idempotency_conflict`, `410 preview_expired`, `413 upload_too_large`,
-`415 unsupported_media_type`, `503 service_unavailable`, `500 internal`.
-All use the existing envelope:
-
-```json
-{"error":{"code":"preview_changed","message":"The upload needs to be reviewed again before importing.","request_id":"request-correlation-id"}}
-```
-
-## `GET /api/v1/reporting/imports/{import_id}`
-
-Headers: required bearer authorization. Path: required import UUID. Query: None.
-Request body: None. Responses use `Cache-Control: no-store`.
-
-Success `200`:
-
-```json
-{
-  "id": "9cde47ab-a726-452c-845d-736483ff11e5",
-  "kind": "leads",
-  "status": "succeeded",
-  "submitted_at": "2026-10-09T18:10:00Z",
-  "completed_at": "2026-10-09T18:10:02Z",
-  "files": [{"file_index":0,"filename":"facebook-leads.csv","row_count":120,"start_date":"2026-09-01","end_date":"2026-09-30","period_source":"provided","errors":[],"warnings":[]}],
-  "summary": {"new_records":100,"updated_records":5,"unchanged_records":10,"excluded_records":5,"excluded_by_reason":{"organic":5}},
-  "failure": null
-}
-```
-
-Status: `queued`, `processing`, `succeeded`, `failed`. Completed time is null while
-pending. Failed import has `failure` shaped as
-`{"code":"import_failed","message":"The import could not be completed. Please upload the files again."}`;
-`source_changed` instead asks for a new preview. Failure never exposes internal errors.
-Success refers to imported facts. Square checking/calculation readiness is separately
-visible in source status and dashboard availability, including when Square is absent.
-
-Errors: `400 invalid_request` (malformed UUID), `404 not_found` (also another tenant's
-ID), `401 unauthenticated`, `403 forbidden`, `503 service_unavailable`, `500 internal`.
-All use the existing envelope:
-
-```json
-{"error":{"code":"not_found","message":"The requested resource was not found.","request_id":"request-correlation-id"}}
-```
-
-## `GET /api/v1/dashboard`
-
-Headers: required bearer authorization. Path: None. Optional query `start_date` and
-`end_date`, inclusive YYYY-MM-DD; both supplied or both omitted, start <= end. Omission
-selects the last three completed calendar months in the saved reporting timezone.
-Request body: None. Responses use `Cache-Control: no-store`.
-
-Success `200`:
-
-```json
-{
-  "label": "Results for uploaded leads",
-  "date_range": {"start_date":"2026-07-01","end_date":"2026-09-30","timezone":"America/Denver"},
-  "actual_date_range": {"start_date":"2026-09-01","end_date":"2026-09-30"},
-  "lead_uploaded_periods": [{"start_date":"2026-09-01","end_date":"2026-09-30"}],
-  "spend_uploaded_periods": [],
-  "payments_checked_through": "2026-10-09T18:00:00Z",
-  "results_updated_at": "2026-10-09T18:11:00Z",
-  "leads": {
-    "status":"current","reason":null,
-    "verified_count":100,"converted_count":25,"conversion_rate":0.25,
-    "unverified_submission_count":4,"unverified_reasons":{"missing_contact":4}
-  },
-  "spend": {"status":"unavailable","reason":"not_uploaded","money":null},
-  "revenue": {"status":"current","reason":null,"money":{"amount_minor":750000,"currency":"USD"}},
-  "notes": ["Results describe uploaded leads, not every lead in your Meta account.","Revenue includes gross Square payments collected after those leads; recent leads may still convert."]
-}
-```
-
-This implements the previously unimplemented frontend URL with the approved two-answer
-response; the old frontend Meta-attribution/delivery response shape is superseded.
-
-Group status is `current`, `stale`, or `unavailable`. Reasons: null, `not_uploaded`,
-`timezone_required`, `outside_uploaded_periods`, `processing`,
-`square_connection_required`, `square_reauthorization_required`, `square_refresh_failed`,
-`refresh_overdue`, `mixed_currency`. An unavailable group's counts/money/rate are null;
-a known zero is numeric zero. Rate is a fraction from 0 to 1 or null when no verified
-leads exist. Unverified reason counts use the existing matching service's safe reasons.
-
-`current` means successful processing for the supplied period; it does not mean recent
-Meta data was fetched. Stale values retain their last successful as-of timestamp and lead coverage. While
-new leads await matching, prior values are stale with reason `processing`; do not
-label them as results for the newly imported coverage.
-Spend/revenue are gross USD minor units; non-USD matched receipts make revenue unavailable
-without hiding conversions. Missing spend never blocks leads/revenue. Spend is evaluated
-for the actual lead period shown, never silently compared over a different period.
-
-For an omitted range, `actual_date_range` may be the most recent contiguous uploaded
-lead period within the requested three months; show the shorter range explicitly.
-An explicit range is never silently truncated: incomplete lead coverage makes lead and
-revenue totals unavailable. Spend availability is assessed independently. Uploaded-period
-arrays preserve gaps. An unconfigured report returns nullable timezone and null default
-dates/actual range with `timezone_required`, not dates guessed from the server timezone.
-Payments/results timestamps are null before successful processing. Counts never claim
-that a missing Square match proves there was no payment outside identifiable history.
-
-Errors: `400 invalid_date_range`, `401 unauthenticated`, `403 forbidden`,
-`503 service_unavailable`, `500 internal`; source/credential unavailability is a `200`
-with the group availability above, not an HTTP error. All errors use the existing envelope:
-
-```json
-{"error":{"code":"invalid_date_range","message":"Provide both dates in YYYY-MM-DD format, with the start on or before the end.","request_id":"request-correlation-id"}}
-```
+Foundation error codes continue to apply. The future dashboard HTTP response contract is not defined by this build.
 
 ## Deferred
 
@@ -534,3 +258,13 @@ Response `200`: `Content-Type: text/html; charset=UTF-8`, `Cache-Control: no-cac
 GET returns the complete Flywheel privacy policy as readable HTML without JavaScript;
 HEAD returns the same status and headers with no body. The route does not query the
 database or connected providers.
+
+## Public homepage and waitlist
+
+The public `/` homepage and invitation-only `/app` entry remain unchanged.
+`POST /api/v1/waitlist` accepts a JSON body with an `email` string, trims and
+lowercases it, and stores each normalized email once. It returns `204 No Content` for
+both a new signup and a duplicate signup, preserving the original signup time.
+Invalid requests return `400 invalid_request`. The endpoint is public; provider
+connections still require tenant authentication. Migration `000009_waitlist`
+and all already-applied upload migrations are retained.

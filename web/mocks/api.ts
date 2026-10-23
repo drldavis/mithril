@@ -1,5 +1,4 @@
 import {
-  reportingSourcesFixture,
   connectionFixture,
   dashboardFixture,
   paymentIssuesFixture,
@@ -45,8 +44,6 @@ export function createMockApi(scenario: MockScenario = "current") {
       return failure(401, "unauthenticated");
     const route = `${request.method} ${url.pathname}`;
     if (route === "GET /api/v1/me") return json(mockContext);
-    if (route === "GET /api/v1/reporting/sources")
-      return json(reportingSourcesFixture());
     if (route === "GET /api/v1/connections") {
       return json(
         scenario === "malformed-response"
@@ -59,12 +56,8 @@ export function createMockApi(scenario: MockScenario = "current") {
       route === "GET /api/v1/payment-issues"
     ) {
       const range = {
-        start_date:
-          url.searchParams.get("start_date") ??
-          (route === "GET /api/v1/dashboard" ? "2026-07-01" : ""),
-        end_date:
-          url.searchParams.get("end_date") ??
-          (route === "GET /api/v1/dashboard" ? "2026-09-30" : ""),
+        start_date: url.searchParams.get("start_date") ?? "",
+        end_date: url.searchParams.get("end_date") ?? "",
       };
       const dashboard = route === "GET /api/v1/dashboard";
       if (!validRange(range))

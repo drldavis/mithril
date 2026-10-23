@@ -12,12 +12,18 @@ import (
 
 func executeUploadMigration(t *testing.T, f *reportingFixture, direction string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repositoryRoot(t), "db/migrations/000008_report_uploads."+direction+".sql"))
-	if err != nil {
-		t.Fatal(err)
+	migrations := []string{"000008_report_uploads.up", "000010_leads_center_uploads.up"}
+	if direction == "down" {
+		migrations = []string{"000010_leads_center_uploads.down", "000008_report_uploads.down"}
 	}
-	if _, err = f.square.pool.Exec(context.Background(), string(data)); err != nil {
-		t.Fatal(err)
+	for _, migration := range migrations {
+		data, err := os.ReadFile(filepath.Join(repositoryRoot(t), "db/migrations/"+migration+".sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.square.pool.Exec(context.Background(), string(data)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 func TestReportUploadsMigrationPreservesLegacyContactsAndWrites(t *testing.T) {

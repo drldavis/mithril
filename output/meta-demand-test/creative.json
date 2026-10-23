@@ -1,0 +1,66 @@
+{
+  "name": "Flywheel | Approved purple glass creative | Learn More",
+  "object_story_spec": {
+    "page_id": "1325534880653505",
+    "link_data": {
+      "image_hash": "c32b4321beace7950312d8b51924fde3",
+      "link": "https://flywheelads.app/",
+      "message": "Match your Meta Leads to Square sales.\nIn less than 5 minutes.\nFor free.",
+      "name": "Are your leads becoming customers?",
+      "description": "For businesses using Meta lead ads + Square.",
+      "call_to_action": {
+        "type": "LEARN_MORE",
+        "value": {
+          "link": "https://flywheelads.app/"
+        }
+      }
+    }
+  },
+  "url_tags": "utm_source=facebook&utm_medium=paid_social&utm_campaign=flywheel_demand_test&utm_content=purple_glass",
+  "degrees_of_freedom_spec": {
+    "creative_features_spec": {
+      "adapt_to_placement": {
+        "enroll_status": "OPT_OUT"
+      },
+      "add_text_overlay": {
+        "enroll_status": "OPT_OUT"
+      },
+      "description_automation": {
+        "enroll_status": "OPT_OUT"
+      },
+      "enhance_cta": {
+        "enroll_status": "OPT_OUT"
+      },
+      "image_background_gen": {
+        "enroll_status": "OPT_OUT"
+      },
+      "image_templates": {
+        "enroll_status": "OPT_OUT"
+      },
+      "image_touchups": {
+        "enroll_status": "OPT_OUT"
+      },
+      "image_uncrop": {
+        "enroll_status": "OPT_OUT"
+      },
+      "inline_comment": {
+        "enroll_status": "OPT_OUT"
+      },
+      "product_extensions": {
+        "enroll_status": "OPT_OUT"
+      },
+      "reveal_details_over_time": {
+        "enroll_status": "OPT_OUT"
+      },
+      "text_optimizations": {
+        "enroll_status": "OPT_OUT"
+      },
+      "text_translation": {
+        "enroll_status": "OPT_OUT"
+      },
+      "video_auto_crop": {
+        "enroll_status": "OPT_OUT"
+      }
+    }
+  }
+}

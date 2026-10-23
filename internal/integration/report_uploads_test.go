@@ -229,6 +229,47 @@ func TestUploadedReportingDurableFlowAndIndependentSpend(t *testing.T) {
 	assertUploadTotals(t, f.report(t, ""), 1, 1, 30000)
 }
 
+func TestUploadedReportingLeadsCenterMatchesPaymentsAndReimports(t *testing.T) {
+	f := newUploadFixture(t)
+	data, err := os.ReadFile(filepath.Join("testdata", "report_uploads", "leads-center.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []service.ReportUploadFile{{Name: "leads.csv", Data: append([]byte{0xef, 0xbb, 0xbf}, data...)}}
+	p := f.preview(t, "leads", files)
+	if !p.Ready || p.Summary.New == nil || *p.Summary.New != 3 || *p.Summary.Excluded != 2 {
+		t.Fatalf("Leads Center preview: %+v", p)
+	}
+	f.importFiles(t, "leads", files)
+	f.square.connect(t)
+	f.payment("phone", "", 10000, time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	f.square.network.change(func(n *squareNetwork) {
+		n.customers["phone"] = map[string]any{"phone_number": "+15555550123"}
+	})
+	f.payment("email", "alex@example.test", 20000, time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	f.payment("organic", "organic@example.test", 30000, time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	f.payment("unknown", "unknown@example.test", 40000, time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	if err := f.refresh.RefreshTenant(context.Background(), f.square.tenant); err != nil {
+		t.Fatal(err)
+	}
+	report := f.report(t, "")
+	assertUploadTotals(t, report, 2, 2, 30000)
+	if report.Leads.UnverifiedSubmissionCount == nil || *report.Leads.UnverifiedSubmissionCount != 1 {
+		t.Fatalf("missing contact should remain unverified: %+v", report.Leads)
+	}
+	files[0].Name = "leads-again.csv"
+	files[0].Data = bytes.ReplaceAll(files[0].Data, []byte("Intake,Unassigned"), []byte("Converted,Kevin"))
+	p = f.preview(t, "leads", files)
+	if !p.Ready || *p.Summary.New != 0 || *p.Summary.Updated != 0 || *p.Summary.Unchanged != 3 || *p.Summary.Excluded != 2 {
+		t.Fatalf("repeat export should be unchanged: %+v", p)
+	}
+	f.importFiles(t, "leads", files)
+	if err := f.refresh.RefreshTenant(context.Background(), f.square.tenant); err != nil {
+		t.Fatal(err)
+	}
+	assertUploadTotals(t, f.report(t, ""), 2, 2, 30000)
+}
+
 func TestReportUploadValidationAndTenantIsolation(t *testing.T) {
 	f := newUploadFixture(t)
 	for name, files := range map[string][]service.ReportUploadFile{

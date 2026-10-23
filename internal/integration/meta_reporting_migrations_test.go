@@ -26,7 +26,7 @@ func TestMetaReportingMigrationRollbackPreservesExistingPayments(t *testing.T) {
 	if err := f.refresh.RefreshTenant(context.Background(), f.square.tenant); err != nil {
 		t.Fatal(err)
 	}
-	for _, migration := range []string{"000008_report_uploads.down", "000007_meta_reporting.down", "000007_meta_reporting.up", "000008_report_uploads.up"} {
+	for _, migration := range []string{"000010_leads_center_uploads.down", "000008_report_uploads.down", "000007_meta_reporting.down", "000007_meta_reporting.up", "000008_report_uploads.up", "000010_leads_center_uploads.up"} {
 		sql, err := os.ReadFile(filepath.Join(repositoryRoot(t), "db/migrations/"+migration+".sql"))
 		if err != nil {
 			t.Fatal(err)

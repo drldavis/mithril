@@ -1,0 +1,30 @@
+{
+  "id": "120250570935640378",
+  "name": "Flywheel | Purple glass | Learn More",
+  "status": "PAUSED",
+  "effective_status": "IN_PROCESS",
+  "adset_id": "120250570858640378",
+  "campaign_id": "120250570832200378",
+  "creative": {
+    "id": "2287474478491530",
+    "call_to_action_type": "LEARN_MORE",
+    "image_hash": "c32b4321beace7950312d8b51924fde3",
+    "object_story_spec": {
+      "page_id": "1325534880653505",
+      "link_data": {
+        "link": "https://flywheelads.app/",
+        "message": "Match your Meta Leads to Square sales.\nIn less than 5 minutes.\nFor free.",
+        "name": "Are your leads becoming customers?",
+        "description": "For businesses using Meta lead ads + Square.",
+        "image_hash": "c32b4321beace7950312d8b51924fde3",
+        "call_to_action": {
+          "type": "LEARN_MORE",
+          "value": {
+            "link": "https://flywheelads.app/"
+          }
+        }
+      }
+    },
+    "url_tags": "utm_source=facebook&utm_medium=paid_social&utm_campaign=flywheel_demand_test&utm_content=purple_glass"
+  }
+}

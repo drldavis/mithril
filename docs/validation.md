@@ -1,99 +1,6 @@
 # Validation
 
-The upload-based MVP is implemented. The current release and pilot checklist below distinguishes technical verification from the remaining real-data and business validation. Earlier research and automatic Meta reporting notes are retained as history.
-
-## Uploaded-report release and pilot checklist
-
-### Release verification — October 12, 2026
-
-- Merged commit `ed9421a0b6c0d9fe37778cef7a7db23ac414654f` passed
-  [post-merge CI](https://github.com/drldavis/mithril/actions/runs/38289093440),
-  including PostgreSQL integration tests, 115 frontend tests, application builds,
-  and the Docker build.
-- Railway production deployment `7b04375a-65e6-4856-9c9d-c1e3a57f0928` reached
-  SUCCESS for that commit. Its pre-deploy command is `./migrate`; the application
-  started both `report-imports` and `uploaded-reporting` workers.
-- At `https://mithril-production-bc04.up.railway.app`, `/health` and `/privacy`
-  returned 200. Anonymous `/me`, dashboard, reporting sources, import preview,
-  and import acceptance requests returned 401 under `/api/v1`.
-- Visible Playwright MCP checks inspected desktop/mobile privacy and sign-in pages,
-  with no horizontal overflow. Privacy HEAD returned 200 with an empty body.
-  The shared testing profile was occupied; a separate test profile was used.
-  Screenshots are local under `/tmp/mithril-release-evidence/` and are not durable
-  repository artifacts. Authenticated Data/Overview and real uploads remain untested
-  in production because the browser is signed out.
-- Production still has Clerk development keys and no Square configuration variables.
-  Meta variables are absent, which is supported by this upload-based release.
-  Customer account setup and populated reconciliation remain open.
-- Build output identified [GHSA-68fv-2mgg-jv7q](https://github.com/advisories/GHSA-68fv-2mgg-jv7q)
-  in the development dependency `source-map-js` 1.2.1. The local lockfile now pins
-  1.2.2; 115 frontend tests and the production frontend build passed, and the web
-  dependency audit reports zero vulnerabilities. That local patch is not included
-  in the deployed commit above. The build's existing large-chunk warning remains.
-
-### Operator setup
-
-1. Confirm the merged commit passes CI and Railway deploys that exact commit with
-   `./migrate` and `/health` succeeding. Keep successful results and existing data.
-2. Choose a domain you own and can manage DNS for, connect the app domain to Railway,
-   and complete Clerk’s production domain/DNS setup. Configure a Clerk production
-   instance for customer use: invite-only, Organizations
-   enabled, membership optional, and user-created Organizations disabled. Add authorized
-   users to exactly one Organization for Pineapple Carpet Cleaning. Configure its domain
-   and publishable/secret keys together; do not mix development and production keys.
-   Existing development users and memberships need deliberate production setup.
-   Google sign-in needs your own production OAuth credentials if retained. See
-   [Clerk production deployment](https://clerk.com/docs/guides/development/deployment/production).
-3. Configure the Square application's production OAuth redirect as
-   `https://mithril-production-bc04.up.railway.app/oauth/square/callback` (update this
-   if the production origin changes). Set `SQUARE_APPLICATION_ID`,
-   `SQUARE_APPLICATION_SECRET`, `SQUARE_ENVIRONMENT=production`, and
-   `SQUARE_REDIRECT_URI` together on Railway. Enter secrets directly in Railway,
-   never in documents or chat. Preserve existing credential-encryption keys. See
-   [Square redirect configuration](https://developer.squareup.com/docs/oauth-api/create-urls-for-square-authorization).
-4. Sign into the deployed app in the testing browser. Verify Data and Overview,
-   connect the authorized Square merchant, and confirm connection status. Complete
-   customer pilot activation only with the customer's authorization.
-
-### Populated export acceptance
-
-1. Obtain Kevin's permission to process his lead and Square customer/payment data.
-   Select a completed reporting period with downloadable leads and known paid activity.
-   Use the same inclusive dates for lead and spend exports. Start with one completed
-   month still available in Meta's lead downloads; record the actual ad-account IANA
-   timezone and confirm USD. Do not infer timezone from the browser.
-2. In Meta Business Suite, open Instant forms, select each relevant paid-ad form,
-   then Download → Download by date range. Download original English CSV files for
-   the selected period. Repeat for every relevant form; do not edit the files.
-3. In Ads Manager select the correct account, Ads, and All ads. Filter Conversion
-   location to Instant forms. Include ads with no leads; do not filter to active
-   ads or Results greater than zero. Select the same dates and Breakdown → Day.
-4. Under Columns → Customize columns → Ad settings, include Account ID and Ad ID;
-   retain Amount spent. Apply with Save a copy. Export → Customize export → CSV;
-   include summary totals and deleted ads that contain delivery data.
-5. Record the Ads Manager spend total for that exact scope, timezone, currency and
-   period. Include a period with active and inactive days to test sparse exports.
-   The CSV cannot prove the Instant forms filter. Empty test-account exports do not
-   validate populated results, and summary-only spend files are rejected.
-6. On Data, review and confirm the lead files and spend file separately, entering
-   the actual export dates and account timezone. Check import completion and wait
-   for Square matching to publish. Verify the explicit period in Overview.
-7. Compare imported spend to the recorded Ads Manager total. Manually reconcile a
-   small sample in Square: a new paying customer, a prior customer, a lead with no
-   payment, and deposits/balances when available. Verify distinct gross receipts,
-   including tax/tips; refunds are not subtracted. Check missing contacts and
-   uncertain payment timing appear as unverified rather than false conversions.
-8. Re-upload the same files to check totals do not duplicate. Verify a later Square
-   payment updates the original lead cohort after refresh. Record discrepancies
-   using record identifiers and amounts; keep contact data and credentials out of
-   committed evidence. Synthetic fixtures do not close this acceptance check.
-
-### Pilot outcome
-
-Ask Kevin to complete the export/upload flow himself, interpret both dashboard
-answers, and explain what advertising decision they support. Record the effort,
-confusing steps, missing information, and willingness to pay. Agree on an upload
-cadence and follow-up date directly with him; no outreach or reminders are automatic.
+Before we begin building, we need to answer our open questions and validate our assumptions.
 
 ## Assumptions
 
@@ -315,14 +222,6 @@ Still needs to be answered.
 **What we still need to learn:**
 
 **Next step:**
-
-## Historical automatic Meta reporting validation
-
-The notes below describe the superseded automatic Meta reporting workflow. Since
-PR #4, default application wiring runs upload processing and Square-only matching;
-`REPORTING_TEST_MODE` no longer starts the historical test loop. Meta permissions,
-app publication, Page tokens, and the older test-account observations are not
-prerequisites for uploaded reporting. Use the checklist above for the current release.
 
 ## Mithril reporting provider checks
 

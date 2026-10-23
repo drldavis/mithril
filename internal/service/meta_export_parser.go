@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/csv"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -166,6 +167,10 @@ func (MetaExportParser) Parse(kind string, files []ReportUploadFile, metadata Re
 			columns[h] = i
 		}
 		required := []string{"id", "created_time", "ad_id", "form_id", "is_organic"}
+		_, leadsCenter := columns["Created"]
+		if kind == "leads" && leadsCenter {
+			required = []string{"Created", "Name", "Email", "Source", "Form", "Phone"}
+		}
 		if kind == "spend" {
 			required = []string{"Account ID", "Ad ID", "Reporting starts", "Reporting ends", "Amount spent (USD)"}
 			for h := range columns {
@@ -207,7 +212,13 @@ func (MetaExportParser) Parse(kind string, files []ReportUploadFile, metadata Re
 				return strings.TrimSpace(row[i])
 			}
 			if kind == "leads" {
-				lead, problem := parseExportLead(get, period, zone)
+				var lead importedLead
+				var problem *store.ImportDiagnostic
+				if leadsCenter {
+					lead, problem = parseLeadsCenterLead(get, period, zone)
+				} else {
+					lead, problem = parseExportLead(get, period, zone)
+				}
 				if problem != nil {
 					diagnostic(problem.Code, problem.Message, summary.RowCount, "")
 					continue
@@ -217,7 +228,9 @@ func (MetaExportParser) Parse(kind string, files []ReportUploadFile, metadata Re
 				} else {
 					leadMap[lead.ID] = lead
 				}
-				sources[lead.FormID] = true
+				if lead.FormID != "" {
+					sources[lead.FormID] = true
+				}
 				warningCode, warningMessage := "", ""
 				switch lead.Source {
 				case "organic":
@@ -383,6 +396,39 @@ func parseExportLead(get func(string) string, period ReportFileMetadata, zone st
 	lead.Contact = normalizeReportingContact(reportingContact{Email: get("email"), Phone: get("phone_number"), Name: get("full_name")}, "US")
 	return lead, nil
 }
+
+func parseLeadsCenterLead(get func(string) string, period ReportFileMetadata, zone string) (importedLead, *store.ImportDiagnostic) {
+	lead := importedLead{Source: "unknown"}
+	if zone == "" {
+		return lead, &store.ImportDiagnostic{Code: "invalid_date", Message: "Choose the ad account timezone to interpret Leads Center dates."}
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return lead, &store.ImportDiagnostic{Code: "invalid_date", Message: "Choose a valid ad account timezone."}
+	}
+	at, err := time.ParseInLocation("01/02/2006 3:04pm", strings.ToLower(get("Created")), location)
+	if err != nil {
+		return lead, &store.ImportDiagnostic{Code: "invalid_date", Message: "Use an original Leads Center export with dates such as 09/30/2026 3:01pm."}
+	}
+	date := at.Format(time.DateOnly)
+	if period.StartDate != "" && (date < period.StartDate || date > period.EndDate) {
+		return lead, &store.ImportDiagnostic{Code: "date_range_mismatch", Message: "A lead falls outside the confirmed export period."}
+	}
+	lead.SubmittedAt = at.UTC()
+	lead.Contact = normalizeReportingContact(reportingContact{Email: get("Email"), Phone: get("Phone"), Name: get("Name")}, "US")
+	switch strings.ToLower(get("Source")) {
+	case "paid":
+		lead.Source = "paid_form"
+	case "organic":
+		lead.Source = "organic"
+	}
+	// Leads Center omits Meta IDs. Keep repeat exports stable when pipeline fields change.
+	identity, _ := json.Marshal([]string{lead.SubmittedAt.Format(time.RFC3339), get("Form"), lead.Contact.Email, lead.Contact.Phone, lead.Contact.Name})
+	digest := sha256.Sum256(identity)
+	lead.ID = "leads-center:" + hex.EncodeToString(digest[:])
+	return lead, nil
+}
+
 func isExportSummary(get func(string) string) bool {
 	// Meta's summary has no ad or reporting date. It never certifies coverage.
 	return (get("Account ID") == "" || get("Account ID") == "0") && (get("Ad ID") == "" || get("Ad ID") == "0") && get("Reporting starts") == "" && get("Reporting ends") == ""

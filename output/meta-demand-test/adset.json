@@ -1,0 +1,59 @@
+{
+  "name": "US | Home services, cleaning focus | Owners | Facebook Feed",
+  "campaign_id": "120250570832200378",
+  "status": "PAUSED",
+  "lifetime_budget": 3000,
+  "start_time": "2026-10-19T20:47:41+00:00",
+  "end_time": "2026-10-22T20:47:41+00:00",
+  "billing_event": "IMPRESSIONS",
+  "optimization_goal": "LINK_CLICKS",
+  "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
+  "destination_type": "WEBSITE",
+  "targeting": {
+    "geo_locations": {
+      "countries": [
+        "US"
+      ]
+    },
+    "age_min": 18,
+    "publisher_platforms": [
+      "facebook"
+    ],
+    "facebook_positions": [
+      "feed"
+    ],
+    "targeting_automation": {
+      "advantage_audience": 0
+    },
+    "flexible_spec": [
+      {
+        "behaviors": [
+          {
+            "id": "6002714898572",
+            "name": "Small business owners"
+          }
+        ]
+      },
+      {
+        "interests": [
+          {
+            "id": "6008193823324",
+            "name": "Cleaning"
+          },
+          {
+            "id": "6003341494051",
+            "name": "Carpet cleaning"
+          },
+          {
+            "id": "6006386074188",
+            "name": "Commercial cleaning"
+          },
+          {
+            "id": "6803923102411",
+            "name": "Construction services and organizations"
+          }
+        ]
+      }
+    ]
+  }
+}
