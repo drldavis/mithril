@@ -12,3 +12,13 @@ coverage/
 web/dist/
 web/node_modules/
 node_modules/
+
+# Private local overrides, diagnostics, and database exports
+.env.*.local
+*.log
+*.pem
+*.key
+*.dump
+*.backup
+.DS_Store
+.tmp-*/

@@ -228,3 +228,15 @@ modes described above. `/api/v1/dashboard` and `/api/v1/payment-issues` are not
 registered by the restored server; connecting an account does not make those
 screens display real reports. `LeadReportService.Get` remains the backend read
 interface for saved automatic reports.
+
+## Example data and private configuration
+
+The checked-in report CSVs contain synthetic contacts, identifiers, and spend.
+Their formats and limits are documented in
+[the fixture provenance](internal/integration/testdata/report_uploads/README.md).
+Dashboard mock data is synthetic and does not represent customer results.
+
+Use your own Clerk, Meta, and Square development credentials in `.env.local`.
+The encryption key in `.env.example` is deliberately public example data; replace
+it with a newly generated key before storing any provider credentials. Never
+commit local environment overrides, exported customer data, or development logs.
